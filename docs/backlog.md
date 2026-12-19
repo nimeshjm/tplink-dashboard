@@ -20,8 +20,8 @@ Decomposition of [PLAN.md](../PLAN.md) into **12 small vertical-slice issues** (
 ## Slice details
 
 1. **Scaffold Python 3.15 `uv` project, `.env.example`, and typed `config.py`**
-   - Files: `pyproject.toml`, `uv.lock`, `.gitignore`, `.env.example`, `src/deco_dash/__init__.py`, `src/deco_dash/config.py`, `tests/test_config.py`.
-   - Acceptance: `requires-python = ">=3.15"`, console script `deco-dash = "deco_dash.cli:main"`, runtime & dev deps per `PLAN.md`, `.gitignore` excludes `.env`/`data/*.db*`/`.venv/`, `.env.example` documents all 15 keys, `Settings` validates `DECO_POLL_INTERVAL_SEC >= 15` and parses `WAN_PROBE_TARGETS`.
+   - Files: `pyproject.toml`, `uv.lock`, `.gitignore`, `.env.example`, `.github/workflows/ci.yml`, `src/deco_dash/__init__.py`, `src/deco_dash/config.py`, `tests/test_config.py`.
+   - Acceptance: `requires-python = ">=3.15"`, console script `deco-dash = "deco_dash.cli:main"`, runtime & dev deps per `PLAN.md`, Ruff `S` security rules (`S101` ignored in `tests/**/*.py`), static type checker (`mypy` or `ty`), `.gitignore` excludes `.env`/`data/*.db*`/`.venv/`, `.env.example` documents all 15 keys, `Settings` validates `DECO_POLL_INTERVAL_SEC >= 15` and parses `WAN_PROBE_TARGETS`, and CI runs `actionlint`, `zizmor`, SHA-pinned actions, static type checking, and dependency vulnerability gating (`pip-audit` and/or `actions/dependency-review-action`).
 2. **Implement SQLite WAL schema and snapshot write helpers (`db.py`)**
    - Files: `src/deco_dash/db.py`, `tests/test_db.py`.
    - Acceptance: WAL/NORMAL/`busy_timeout=5000` pragmas, all 7 tables + composite indexes, parameterized inserts for poll runs, router/node/client snapshots, WAN probes, speedtests, and `clients_registry` upsert preserving `custom_alias`.

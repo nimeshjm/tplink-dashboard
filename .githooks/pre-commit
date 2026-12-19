@@ -46,3 +46,11 @@ if [[ "${#py_files[@]}" -gt 0 ]] && [[ -f "$ROOT/pyproject.toml" ]]; then
     ruff check "${py_files[@]}"
   fi
 fi
+
+if command -v gitleaks >/dev/null 2>&1; then
+  if gitleaks git --help >/dev/null 2>&1; then
+    (cd "$ROOT" && gitleaks git --pre-commit --staged --redact --no-banner)
+  else
+    (cd "$ROOT" && gitleaks protect --staged --redact --no-banner)
+  fi
+fi

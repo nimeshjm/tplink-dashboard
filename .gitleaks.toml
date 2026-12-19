@@ -1,0 +1,45 @@
+title = "tplink-dashboard Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "deco-hardcoded-password"
+description = "Hardcoded DECO_PASSWORD assignment"
+regex = '''(?i)\bDECO_PASSWORD\s*[:=]\s*["']?[^\s"'#`$<>{}]{4,}'''
+keywords = ["deco_password"]
+
+[[rules]]
+id = "deco-session-token"
+description = "Hardcoded Deco session token (sysauth or stok)"
+regex = '''(?i)\b(?:sysauth|stok)\s*[:=]\s*["']?[A-Za-z0-9]{16,}["']?'''
+keywords = ["sysauth", "stok"]
+
+[[rules]]
+id = "honeycomb-api-key"
+description = "Hardcoded Honeycomb API key or header token"
+regex = '''(?i)\b(?:HONEYCOMB_API_KEY|x-honeycomb-team)\b\s*[:=]\s*["']?[A-Za-z0-9_-]{16,}["']?'''
+keywords = ["honeycomb_api_key", "x-honeycomb-team"]
+
+[[rules]]
+id = "device-api-secret"
+description = "Hardcoded Phase 2 device API secret or ingest token"
+regex = '''(?i)\b(?:SMARTTHINGS_PAT|LIEBHERR_API_KEY|EUFY_PASSWORD|DEVICE_INGEST_TOKEN|X-Ingest-Token)\b\s*[:=]\s*["']?[A-Za-z0-9._/+=-]{12,}["']?'''
+keywords = [
+  "smartthings_pat",
+  "liebherr_api_key",
+  "eufy_password",
+  "device_ingest_token",
+  "x-ingest-token",
+]
+
+[allowlist]
+description = "Allow guardrail self-tests, .env.example template, and obvious placeholders"
+paths = [
+  '''^scripts/check_guardrails\.py$''',
+  '''^scripts/test_guardrails\.py$''',
+  '''^\.env\.example$''',
+]
+regexes = [
+  '''(?i)(?:changeme|placeholder|redacted|example|dummy|your[-_]|test[-_]?token)''',
+]

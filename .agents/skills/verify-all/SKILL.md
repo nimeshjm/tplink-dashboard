@@ -12,7 +12,12 @@ Run the complete local deterministic verification suite matching `.github/workfl
 ```sh
 python3 scripts/check_guardrails.py --mode repo
 python3 -m unittest scripts/test_guardrails.py -v
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks dir --redact --no-banner .
+fi
 ```
+
+`gitleaks` is optional locally (`brew install gitleaks`) and runs automatically in CI (`secret-scan`).
 
 Covers secrets/real MACs/PEM keys, Node/Docker bans, Python 3.15 pin, `.env.example` & `config.py` polling floor (`>= 15`), config centralization, `from __future__ import annotations`, secret logging, SQL parameterization & WAL pragmas, `finally: logout()`, read-only Deco ops, retry-lib bans, explicit `httpx` timeouts, scheduler `Lock`, zero-CDN & vendored `echarts.min.js`, XSS sinks / `innerHTML` escapes, semantic HTML, skipped tests, `chmod 600 .env`, Antigravity customization & context-budget checks, and hook behavior.
 
