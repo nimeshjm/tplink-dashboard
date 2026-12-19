@@ -425,6 +425,9 @@ class TestGuardOwnerActionsHook(unittest.TestCase):
             "git push -f origin main",
             "git push origin +main",
             "gh secret list",
+            "rtk git push --force",
+            "rtk bypass git add .env",
+            "rtk gh secret list",
         ]
         for cmd in deny_cmds:
             res = _run_guard_hook("run_command", {"CommandLine": cmd})
@@ -447,6 +450,9 @@ class TestGuardOwnerActionsHook(unittest.TestCase):
             "gh api repos/nimeshjm/tplink-dashboard",
             'git commit -m "x"',
             "git push",
+            'rtk git commit -m "x"',
+            "rtk deco-dash discover",
+            "rtk bypass gh pr create --title test",
         ]
         for cmd in ask_cmds:
             res = _run_guard_hook("run_command", {"CommandLine": cmd})
@@ -464,6 +470,8 @@ class TestGuardOwnerActionsHook(unittest.TestCase):
             "python3 scripts/check_guardrails.py --mode repo",
             "python3 -m unittest scripts/test_guardrails.py -v",
             "shellcheck -x .agents/hooks/*.sh .githooks/*",
+            "rtk git status",
+            "rtk gh issue list",
         ]
         for cmd in allow_cmds:
             res = _run_guard_hook("run_command", {"CommandLine": cmd})

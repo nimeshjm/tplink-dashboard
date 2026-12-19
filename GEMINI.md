@@ -42,3 +42,9 @@ Run the **`verify-all`** skill before handing off any slice:
 - Guardrails & tests: `python3 scripts/check_guardrails.py --mode repo && python3 -m unittest scripts/test_guardrails.py -v`
 - Python (once `pyproject.toml` exists): `uv run ruff check src tests && uv run ruff format --check src tests && uv run pytest -v`
 - Shell & CI lint: `shellcheck -x .agents/hooks/*.sh .githooks/*` (and `deploy/*.sh` when present), `actionlint`, `yq -o=json '.' .github/dependabot.yml >/dev/null`
+
+## Sandbox Execution (macOS)
+
+- Keep read-only and local workspace commands (`git status`, `git diff`, `git log`, `python3`, `uv run ruff`/`pytest`, `shellcheck`, `actionlint`, `jq`, `yq`) in standard sandbox mode (`BypassSandbox: false`).
+- Run commands that deterministically fail in the macOS sandbox directly with `BypassSandbox: true` as single, unchained commands: `.git/` metadata writes (`git add`, `git commit`, `git config`, branch/tag/checkout writes) and network/auth CLI calls (`git push`, `git fetch`, `git pull`, `gh`).
+- Never chain sandbox-safe commands and unsandboxed commands in one `&&`/`;` call; split them so only the step needing unsandboxed access uses `BypassSandbox: true`.

@@ -153,17 +153,18 @@ case "$tool" in
     cmd_no_example="${cmd//.env.example/__ENV_EXAMPLE_SAFE__}"
 
     # Hard deny: reading/sourcing/copying/staging .env / .env.*, .pem / .key, or SSH private keys.
+    rtk_opt='(rtk[[:space:]]+(bypass[[:space:]]+)?)?'
     secret_cmds='cat|head|tail|less|more|sed|awk|grep|rg|bat|source|\.|cp|mv|ln|tee|nl|od|xxd|hexdump|strings|base64|jq|yq|tr|cut|sort|uniq|wc|diff|cmp|file|stat|python3?|uv|ruby|perl|node|sh|bash|zsh'
     re_env_cmd='(^|[[:space:];&|(])('"$secret_cmds"')[[:space:]<]+([^;&|'"$NL"']*[[:space:]/'"'"'"<])?\.env(\.[A-Za-z0-9_.-]+)?([[:space:]"'"'"';&|)]|$)'
     re_env_redir='<[[:space:]]*([^;&|'"$NL"']*/)?\.env(\.[A-Za-z0-9_.-]+)?([[:space:]"'"'"';&|)]|$)'
     re_key_cmd='(^|[[:space:];&|(])('"$secret_cmds"')[[:space:]<]+[^;&|'"$NL"']*(\.(pem|key)|(^|[[:space:]/'"'"'"])(id_rsa|id_ed25519|id_ecdsa))([[:space:]"'"'"';&|)]|$)'
-    re_git_stage_secret='(^|[;|&('"$NL"'])[[:space:]]*git[[:space:]]+(add|stage)[[:space:]]+[^;&|'"$NL"']*((\.env(\.[A-Za-z0-9_.-]+)?)|(\.(pem|key))|(id_rsa|id_ed25519|id_ecdsa))([[:space:]"'"'"';&|)]|$)'
+    re_git_stage_secret='(^|[;|&('"$NL"'])[[:space:]]*'"${rtk_opt}"'git[[:space:]]+(add|stage)[[:space:]]+[^;&|'"$NL"']*((\.env(\.[A-Za-z0-9_.-]+)?)|(\.(pem|key))|(id_rsa|id_ed25519|id_ecdsa))([[:space:]"'"'"';&|)]|$)'
     if [[ "$cmd_no_example" =~ $re_env_cmd ]] || [[ "$cmd_no_example" =~ $re_env_redir ]] || [[ "$cmd" =~ $re_key_cmd ]] || [[ "$cmd_no_example" =~ $re_git_stage_secret ]]; then
       deny "Blocked by .agents/hooks.json: accessing, copying, or staging .env, .pem, .key, or SSH private key files is forbidden (.env.example is allowed)."
     fi
 
     # Hard deny: dumping environment or expanding secret variables.
-    cmd_pos='(^|[;|&('"$NL"'])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((uv|python3?)[[:space:]]+(run[[:space:]]+|-m[[:space:]]+))?'
+    cmd_pos='(^|[;|&('"$NL"'])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'"${rtk_opt}"'((uv|python3?)[[:space:]]+(run[[:space:]]+|-m[[:space:]]+))?'
     end_tok='([[:space:];&|)]|$)'
     re_printenv="${cmd_pos}printenv${end_tok}"
     re_secret_var='\$\{?(DECO_PASSWORD|SYSAUTH)(\}|[^A-Za-z0-9_]|$)'
@@ -188,7 +189,7 @@ case "$tool" in
     # Force explicit approval before any allowlist for owner-only actions.
     re_help='(^|[[:space:]])(-h|--help)([[:space:];&|)]|$)'
     re_demo='(^|[[:space:]])--demo([[:space:];&|)]|$)'
-    deco_prefix='(^|[;|&('"$NL"'])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((uv[[:space:]]+run[[:space:]]+)?((python3?[[:space:]]+-m[[:space:]]+deco_dash(\.cli)?)|([^[:space:];&|'"$NL"']*/)?deco-dash))[[:space:]]+'
+    deco_prefix='(^|[;|&('"$NL"'])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'"${rtk_opt}"'((uv[[:space:]]+run[[:space:]]+)?((python3?[[:space:]]+-m[[:space:]]+deco_dash(\.cli)?)|([^[:space:];&|'"$NL"']*/)?deco-dash))[[:space:]]+'
 
     re_gh_workflow_run="${cmd_pos}gh[[:space:]]+workflow[[:space:]]+run${end_tok}"
     re_gh_pr_merge="${cmd_pos}gh[[:space:]]+pr[[:space:]]+merge${end_tok}"
@@ -201,7 +202,7 @@ case "$tool" in
     re_deco_serve="${deco_prefix}serve${end_tok}"
     re_router_probe="${cmd_pos}(curl|wget|nc|http)[[:space:]]+[^;&|${NL}]*192\.168\.1\.1([^0-9]|$)"
     guarded_path='(\.agents/hooks|scripts/(check|test)_guardrails\.py|\.githooks/|\.github/workflows/)'
-    re_guard_shell_mut='(^|[;|&('"$NL"'])[[:space:]]*(rm|mv|cp|chmod|tee|sed[[:space:]]+-i)[[:space:]]+[^;&|'"$NL"']*'"$guarded_path"
+    re_guard_shell_mut='(^|[;|&('"$NL"'])[[:space:]]*'"${rtk_opt}"'(rm|mv|cp|chmod|tee|sed[[:space:]]+-i)[[:space:]]+[^;&|'"$NL"']*'"$guarded_path"
     re_guard_redir='>[[:space:]]*[^;&|'"$NL"']*'"$guarded_path"
 
     if [[ "$cmd" =~ $re_gh_workflow_run ]]; then
@@ -247,12 +248,12 @@ case "$tool" in
     # Allowlist single, non-chained local non-commit/non-push git and read-only gh commands.
     re_shell_meta='[;&|<>()$`'"$NL"']'
     if [[ ! "$cmd" =~ $re_shell_meta ]]; then
-      re_git_repo='^[[:space:]]*git[[:space:]]+(status|diff|log|show|branch|add|fetch|pull|checkout|switch|restore|stash|rev-parse|ls-files|remote)([[:space:]]|$)'
+      re_git_repo='^[[:space:]]*'"${rtk_opt}"'git[[:space:]]+(status|diff|log|show|branch|add|fetch|pull|checkout|switch|restore|stash|rev-parse|ls-files|remote)([[:space:]]|$)'
       if in_repo_cwd && [[ "$cmd" =~ $re_git_repo ]]; then
         allow
       fi
 
-      re_gh_repo='^[[:space:]]*gh[[:space:]]+(issue[[:space:]]+(list|view)|pr[[:space:]]+(list|view|checks|diff|status)|run[[:space:]]+(list|view|watch)|label[[:space:]]+list|repo[[:space:]]+view)([[:space:]]|$)'
+      re_gh_repo='^[[:space:]]*'"${rtk_opt}"'gh[[:space:]]+(issue[[:space:]]+(list|view)|pr[[:space:]]+(list|view|checks|diff|status)|run[[:space:]]+(list|view|watch)|label[[:space:]]+list|repo[[:space:]]+view)([[:space:]]|$)'
       if [[ "$cmd" =~ $re_gh_repo ]] && gh_repo_arg_ok "$cmd" "$TARGET_REPO"; then
         allow
       fi
