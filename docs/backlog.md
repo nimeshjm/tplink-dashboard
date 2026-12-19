@@ -83,3 +83,23 @@ Decomposition of [device-monitoring-plan.md](device-monitoring-plan.md) into **9
 7. **Device APIs & scheduler wiring ([#21](https://github.com/nimeshjm/tplink-dashboard/issues/21))** — Per-collector serialized scheduling, Bearer-authenticated `POST /api/ingest/device` (`503`/`401`/rate limits), `/api/devices/*` routes, redacted `/api/health`, and Phase 2 `--demo` devices.
 8. **Laptop push agent & Android webhook guide ([#22](https://github.com/nimeshjm/tplink-dashboard/issues/22))** — `deco-dash agent` (`psutil` + `httpx`) for Windows/macOS laptops plus `docs/device-agents.md` covering LaunchAgent, Task Scheduler, Tailscale, and Tasker/MacroDroid webhooks.
 9. **Devices UI in offline SPA ([#23](https://github.com/nimeshjm/tplink-dashboard/issues/23))** — Category filters, device cards with linked Deco telemetry, detail drawer with vendored ECharts metric timeline, events feed, inline alias editor, and XSS tests.
+
+## Phase 3: OpenTelemetry & Honeycomb Observability Backlog
+
+Decomposition of [otel-honeycomb-plan.md](otel-honeycomb-plan.md) into **5 small vertical-slice issues** (`<= 300` changed lines, `<= 8` files each) layered on top of Phase 1 (`#3`–`#14`) and Phase 2 (`#15`–`#23`).
+
+| Order | GitHub Issue | Slice Title | Risk | Depends on |
+|---|---|---|---|---|
+| 1 | [#24](https://github.com/nimeshjm/tplink-dashboard/issues/24) | Extend guardrails, `config.py`, and `.env.example` for OTel/Honeycomb observability | `risk:high` | #3 |
+| 2 | [#25](https://github.com/nimeshjm/tplink-dashboard/issues/25) | Implement core OTel SDK and Honeycomb OTLP/HTTP exporter module (`telemetry.py`) | `risk:high` | #24 |
+| 3 | [#26](https://github.com/nimeshjm/tplink-dashboard/issues/26) | Instrument FastAPI, SQLite, Deco LuCI client, and scheduler with OTel traces and `/api/health` status | `risk:high` | #10, #12, #25 |
+| 4 | [#27](https://github.com/nimeshjm/tplink-dashboard/issues/27) | Emit Phase 1 domain OTel metrics, wide events, and add `deco-dash otel-check` CLI | `risk:low` | #14, #26 |
+| 5 | [#28](https://github.com/nimeshjm/tplink-dashboard/issues/28) | Instrument Phase 2 device collectors and `/api/ingest/device` and add Honeycomb guide | `risk:low` | #21, #27 |
+
+### Phase 3 slice details
+
+1. **Extend guardrails, `config.py`, and `.env.example` ([#24](https://github.com/nimeshjm/tplink-dashboard/issues/24))** — Protect `HONEYCOMB_API_KEY` and `OTEL_EXPORTER_OTLP_HEADERS` in `check_guardrails.py`, `test_guardrails.py`, and `guard-owner-actions.sh`; add all 9 typed `Settings` fields (`HONEYCOMB_ENDPOINT` EU HTTPS default, `OTEL_EXPORT_INTERVAL_SEC >= 15`, `OTEL_EXPORT_TIMEOUT_SEC` `1..30`) and `.env.example` entries.
+2. **Core OTel SDK & Honeycomb exporter ([#25](https://github.com/nimeshjm/tplink-dashboard/issues/25))** — Add OTel packages to `pyproject.toml`/`uv.lock` (verifying Python 3.15 wheels), implement `src/deco_dash/telemetry.py` (no-op default, bounded OTLP/HTTP export, `x-honeycomb-team` + optional Classic dataset header, secret scrubber, non-blocking failure counters), and unit tests.
+3. **Phase 1 traces & `/api/health` status ([#26](https://github.com/nimeshjm/tplink-dashboard/issues/26))** — Wire `init_telemetry`/`shutdown_telemetry` into FastAPI `lifespan`, instrument FastAPI (excluding `/static/*`), SQLite (`db.operation`), Deco LuCI (`login`/`read`/`logout`), and scheduler spans, plus redacted `/api/health` `observability` status.
+4. **Phase 1 domain metrics & `otel-check` CLI ([#27](https://github.com/nimeshjm/tplink-dashboard/issues/27))** — Emit router, mesh node, WAN probe, speedtest, and collector health OTel metrics/wide attributes and add `deco-dash otel-check` diagnostic command.
+5. **Phase 2 device/ingest telemetry & Honeycomb guide ([#28](https://github.com/nimeshjm/tplink-dashboard/issues/28))** — Emit server-side `device.poll_cycle`/`device.ingest` spans and metrics (zero client Honeycomb keys) and add `docs/honeycomb-observability.md` covering Honeycomb EU setup, queries, boards, and alerts.

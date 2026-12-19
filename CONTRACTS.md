@@ -12,6 +12,7 @@ Shared interfaces and invariants across config, storage, Deco client, collectors
 - `## REST API & Offline Web UI Contract`
 - `## CLI & macOS LaunchAgent Contract`
 - `## Phase 2: Multi-Device Monitoring Contract`
+- `## Phase 3: OpenTelemetry & Honeycomb Observability Contract`
 
 ## Principles & Safety Invariants
 
@@ -192,3 +193,43 @@ Same WAL pragmas and parameterized-SQL rules as Phase 1:
 ### Laptop Push Agent (`src/deco_dash/agent.py`)
 
 Console subcommand `deco-dash agent --server <url> --interval <sec> [--once]` using `psutil` + `httpx` (explicit `timeout=`) to push CPU %, RAM %, root disk %, battery %/charging/plugged-in, uptime, and load average to `POST /api/ingest/device` with Bearer `DEVICE_INGEST_TOKEN` (works over LAN or Tailscale).
+
+## Phase 3: OpenTelemetry & Honeycomb Observability Contract
+
+Planned opt-in extension (see `docs/otel-honeycomb-plan.md`) keeping all Phase 1 and Phase 2 contracts self-contained when disabled. Zero Docker, zero Node.js, zero extra daemons, and zero `os.environ` reads outside `src/deco_dash/config.py`.
+
+### Config Keys (`src/deco_dash/config.py`, `.env.example`)
+
+| Env Key | Default | Notes / Validation |
+|---|---|---|
+| `OTEL_ENABLED` | `false` | Master toggle; SDK stays strictly no-op unless `true` and `HONEYCOMB_API_KEY` is non-empty |
+| `HONEYCOMB_API_KEY` | `""` | Secret; sent via `x-honeycomb-team`; empty in `.env.example`, redacted in `/api/health`, guarded deterministically |
+| `HONEYCOMB_ENDPOINT` | `https://api.eu1.honeycomb.io` | Must start with `https://` (`https://api.honeycomb.io` for US); SDK appends `/v1/traces` and `/v1/metrics` |
+| `HONEYCOMB_DATASET` | `""` | Optional; leave empty for modern Honeycomb Environments; set only for Honeycomb Classic (`x-honeycomb-dataset`) |
+| `OTEL_SERVICE_NAME` | `deco-dash` | OTel `service.name` resource attribute |
+| `OTEL_ENVIRONMENT` | `home-lan` | OTel `deployment.environment.name` resource attribute |
+| `OTEL_EXPORT_INTERVAL_SEC` | `60` | Periodic metric export interval; must validate `>= 15` |
+| `OTEL_EXPORT_TIMEOUT_SEC` | `5` | Bounded OTLP HTTP export timeout; must validate `1..30` |
+| `OTEL_EXPORT_IN_DEMO` | `false` | Export stays disabled in `--demo` mode unless explicitly `true` |
+
+### Telemetry Module (`src/deco_dash/telemetry.py`)
+
+- `init_telemetry(settings: Settings, *, demo_mode: bool = False) -> bool` — configures `TracerProvider` and `MeterProvider` programmatically from `Settings` (strict no-op when disabled, key unset, or `demo_mode=True` without `OTEL_EXPORT_IN_DEMO`).
+- `shutdown_telemetry(timeout_sec: float = 5.0) -> None` — bounded flush/shutdown invoked in FastAPI `lifespan`.
+- `get_tracer(name: str)` / `get_meter(name: str)` — return OTel tracer/meter (no-op when inactive).
+- `sanitize_attributes(attrs: Mapping[str, Any]) -> dict[str, Any]` — strips secret keys/headers (`authorization`, `cookie`, `set-cookie`, `x-honeycomb-team`, `deco_password`, `sysauth`, `stok`, API keys/tokens).
+- `telemetry_health_status() -> dict[str, Any]` — returns redacted runtime status for `/api/health`.
+- **Transport:** Direct OTLP/HTTP (`http/protobuf`) to `<HONEYCOMB_ENDPOINT>/v1/traces` and `/v1/metrics` with `x-honeycomb-team` (plus `x-honeycomb-dataset` only if non-empty). `BatchSpanProcessor` uses `max_queue_size=2048`, `schedule_delay_millis=5000`, `max_export_batch_size=512`, `export_timeout_millis=timeout*1000`. Export failures are caught, counted in memory, and never raised to callers.
+
+### Span, Metric & Health Contract
+
+- **Spans:** `http.server` (FastAPI, excluding `/static/*`), `db.operation` (`db.system=sqlite`, `db.operation.name`, `db.rows_affected` — never raw parameter values), `deco.poll_cycle` with child spans `deco.luci.login`, `deco.luci.read.<form>`, `deco.luci.logout`, `wan.probe_cycle` / `wan.probe.target`, `speedtest.run`, `device.poll_cycle`, and `device.ingest`.
+- **Metrics:**
+  - Router: `deco.router.cpu_pct`, `deco.router.mem_pct`, `deco.router.clients_total`, `deco.router.down_kbps`, `deco.router.up_kbps`.
+  - Nodes (`node.nickname`, `node.role`, `node.connection_type`): `deco.node.signal_dbm` (`wifi.band`), `deco.node.backhaul_mbps`, `deco.node.clients_count`, `deco.node.online`.
+  - WAN (`wan.target.name`, `wan.target.host`): `deco.wan.rtt_avg_ms`, `deco.wan.jitter_ms`, `deco.wan.packet_loss_pct`, `deco.wan.ok`.
+  - Speedtest (`speedtest.backend`): `deco.speedtest.download_mbps`, `deco.speedtest.upload_mbps`, `deco.speedtest.ping_ms`.
+  - Devices (`device.id`, `device.category`, `device.vendor`, `metric.key`): `deco.device.metric_value`, `deco.device.events_total`.
+  - Operational: `deco.collector.runs_total` (`source`, `status`), `deco.collector.duration_ms` (histogram), `deco.ingest.requests_total` (`status`, `category`).
+- **`GET /api/health` (`observability` object):** `{enabled, active, endpoint_host, service_name, api_key_configured, export_errors, last_export_ok_ts}` (never includes `HONEYCOMB_API_KEY`).
+- **CLI:** `deco-dash otel-check` sends one diagnostic span and metric point when active and prints redacted export status (exits cleanly with a clear message when disabled).

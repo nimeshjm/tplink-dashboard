@@ -7,7 +7,7 @@ Updated 2026-12-19.
 - **Repository:** `nimeshjm/tplink-dashboard` (public, SHA-256 object format, branch `main`).
 - **Python runtime:** `3.15` (pinned in `.python-version`, `cpython-3.15.3` installed locally).
 - **Phase:** Day-0 workflow bootstrap complete — `README.md`, `AGENTS.md`, `GEMINI.md`, `CONTRACTS.md`, `.agents/` (context docs, skills, safety hooks), `scripts/` (deterministic guardrail engine + tests), `.githooks/` (`pre-commit`, `commit-msg`, enabled via `core.hooksPath`), `docs/` (`product-spec.md`, `backlog.md`, `device-monitoring-plan.md`), `.github/` (CI with `actions/checkout@v7` for SHA-256 support, `pr-guardrails`, Dependabot, templates) are in place.
-- **Application code:** Not yet implemented (`pyproject.toml`, `src/`, `tests/`, `deploy/` are tracked as 12 Phase 1 vertical-slice issues `#3`–`#14`, plus 9 planned Phase 2 multi-device monitoring slices `#15`–`#23` in [docs/device-monitoring-plan.md](docs/device-monitoring-plan.md)).
+- **Application code:** Not yet implemented (`pyproject.toml`, `src/`, `tests/`, `deploy/` are tracked as 12 Phase 1 vertical-slice issues `#3`–`#14`, 9 planned Phase 2 multi-device monitoring slices `#15`–`#23` in [docs/device-monitoring-plan.md](docs/device-monitoring-plan.md), and 5 planned Phase 3 OTel/Honeycomb observability slices `#24`–`#28` in [docs/otel-honeycomb-plan.md](docs/otel-honeycomb-plan.md)).
 - **Open Dependabot PRs:**
   - [#1](https://github.com/nimeshjm/tplink-dashboard/pull/1) (`actions/checkout` 4 -> 7): superseded by direct `v7` fix in `.github/workflows/ci.yml` so `main` CI stays green on SHA-256.
   - [#2](https://github.com/nimeshjm/tplink-dashboard/pull/2) (`astral-sh/setup-uv` 6 -> 7): open for owner review/merge.
@@ -32,6 +32,13 @@ Full dependency order (see [docs/backlog.md](docs/backlog.md)):
 - [#21](https://github.com/nimeshjm/tplink-dashboard/issues/21) Device APIs, ingest & scheduler wiring (`risk:high`, depends on `#12, #16–#20`)
 - Parallel after `#21`: [#22](https://github.com/nimeshjm/tplink-dashboard/issues/22) Laptop push agent & Android webhook guide (`risk:low`), [#23](https://github.com/nimeshjm/tplink-dashboard/issues/23) Devices UI in offline SPA (`risk:low`, also depends on `#13`)
 
+**Phase 3 (OpenTelemetry & Honeycomb observability — see [docs/otel-honeycomb-plan.md](docs/otel-honeycomb-plan.md) and [docs/backlog.md](docs/backlog.md)):**
+- [#24](https://github.com/nimeshjm/tplink-dashboard/issues/24) Guardrails, `config.py`, and `.env.example` (`risk:high`, depends on `#3`)
+- [#25](https://github.com/nimeshjm/tplink-dashboard/issues/25) Core OTel SDK & Honeycomb OTLP/HTTP exporter (`risk:high`, depends on `#24`)
+- [#26](https://github.com/nimeshjm/tplink-dashboard/issues/26) Phase 1 traces & redacted `/api/health` status (`risk:high`, depends on `#10, #12, #25`)
+- [#27](https://github.com/nimeshjm/tplink-dashboard/issues/27) Phase 1 domain metrics & `deco-dash otel-check` CLI (`risk:low`, depends on `#14, #26`)
+- [#28](https://github.com/nimeshjm/tplink-dashboard/issues/28) Phase 2 device/ingest telemetry & Honeycomb guide (`risk:low`, depends on `#21, #27`)
+
 ## Verification table
 
 | Check | Status | Notes |
@@ -49,3 +56,4 @@ Full dependency order (see [docs/backlog.md](docs/backlog.md)):
 1. **Live XE75 Pro schema calibration** (after [#11](https://github.com/nimeshjm/tplink-dashboard/issues/11) lands): put `DECO_PASSWORD` in gitignored `.env` (`chmod 600`), run `uv run deco-dash discover` against `https://192.168.1.1`, confirm all 3 nodes (Office, Bedroom, Kitchen), client list, WAN IPv4, CPU/RAM parse cleanly, and confirm the Deco mobile app is not locked out after logout.
 2. **Mac M4 Pro LaunchAgent install** (after [#14](https://github.com/nimeshjm/tplink-dashboard/issues/14) lands): configure `.env`, run `./deploy/install-macos.sh`, optionally install `brew install teamookla/speedtest/speedtest`, and verify `http://<mac-m4-pro>.local:8080` stays healthy across reboots.
 3. **Phase 2 device credentials & push agents** (after [#21](https://github.com/nimeshjm/tplink-dashboard/issues/21) and [#22](https://github.com/nimeshjm/tplink-dashboard/issues/22) land): configure `SONOS_HOSTS`, `SAMSUNG_TV_HOST`, optional `SMARTTHINGS_PAT`/`SMARTTHINGS_TV_DEVICE_ID`, `LIEBHERR_API_KEY`, `EUFY_RTSP_HOSTS` (plus optional dedicated secondary `EUFY_EMAIL`/`EUFY_PASSWORD`), and `DEVICE_INGEST_TOKEN` in gitignored `.env` (`chmod 600`), then install `deco-dash agent` on Windows/macOS laptops.
+4. **Phase 3 Honeycomb EU OTLP check** (after [#24](https://github.com/nimeshjm/tplink-dashboard/issues/24)–[#27](https://github.com/nimeshjm/tplink-dashboard/issues/27) land): set `OTEL_ENABLED=true` and `HONEYCOMB_API_KEY` (EU Ingest API Key) in gitignored `.env` (`chmod 600`), run `uv run deco-dash otel-check`, confirm the diagnostic span under `deco-dash` and metric under `Metrics` in Honeycomb EU, and verify `/api/health` reports `observability.active: true` with zero secret exposure.
