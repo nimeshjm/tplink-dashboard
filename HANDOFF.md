@@ -6,7 +6,7 @@ Updated 2026-12-19.
 
 - **Repository:** `nimeshjm/tplink-dashboard` (public, SHA-256 object format, branch `main`).
 - **Python runtime:** `3.15` (pinned in `.python-version`, `cpython-3.15.3` installed locally).
-- **Phase:** Day-0 workflow bootstrap complete — `README.md`, `AGENTS.md`, `GEMINI.md`, `CONTRACTS.md`, `.agents/` (context docs, skills, safety hooks), `docs/` (`product-spec.md`, `backlog.md`), `.github/` (CI with `actions/checkout@v7` for SHA-256 support, Dependabot, templates) are committed and pushed.
+- **Phase:** Day-0 workflow bootstrap complete — `README.md`, `AGENTS.md`, `GEMINI.md`, `CONTRACTS.md`, `.agents/` (context docs, skills, safety hooks), `scripts/` (deterministic guardrail engine + tests), `.githooks/` (`pre-commit`, `commit-msg`, enabled via `core.hooksPath`), `docs/` (`product-spec.md`, `backlog.md`), `.github/` (CI with `actions/checkout@v7` for SHA-256 support, `pr-guardrails`, Dependabot, templates) are in place.
 - **Application code:** Not yet implemented (`pyproject.toml`, `src/`, `tests/`, `deploy/` are tracked as 12 small vertical-slice issues `#3`–`#14`).
 - **Open Dependabot PRs:**
   - [#1](https://github.com/nimeshjm/tplink-dashboard/pull/1) (`actions/checkout` 4 -> 7): superseded by direct `v7` fix in `.github/workflows/ci.yml` so `main` CI stays green on SHA-256.
@@ -29,12 +29,12 @@ Full dependency order (see [docs/backlog.md](docs/backlog.md)):
 
 | Check | Status | Notes |
 |---|---|---|
-| `shellcheck -x .agents/hooks/*.sh` | pass | Zero warnings |
-| `actionlint` | pass | Re-run after `actions/checkout@v7` update |
+| `python3 scripts/check_guardrails.py --mode repo` | pass | `OK: deterministic guardrails passed (repo)` |
+| `python3 -m unittest scripts/test_guardrails.py -v` | pass | 22/22 guardrail & hook tests passed |
+| `shellcheck -x .agents/hooks/*.sh .githooks/*` | pass | Zero warnings |
+| `actionlint` | pass | Zero warnings (includes `pr-guardrails` job) |
 | `yq -o=json '.' .github/dependabot.yml` | pass | Valid YAML (`uv` + `github-actions`, weekly) |
 | `jq empty .agents/hooks.json` | pass | Valid JSON |
-| Antigravity `.agents/` + rule size checks | pass | `GEMINI.md` 4,354 B, `AGENTS.md` 2,473 B, 3 skills valid, context docs 13,848 chars (`< 60,000`) |
-| `guard-owner-actions.sh` synthetic smoke tests | pass | 15/15 assertions passed (`.env` deny, `.env.example` allow, live router/deploy `force_ask`, `--demo` allow) |
 | GitHub Actions `CI` on `main` | pass | Run [50528838194](https://github.com/nimeshjm/tplink-dashboard/actions/runs/50528838194) passed (`repo-checks` 8s, `python-checks` 6s) with `actions/checkout@v7` |
 
 ## Open owner-only live checks

@@ -1,6 +1,6 @@
 # Offline Dark-Mode NOC Design Rules (`src/deco_dash/web/static/`)
 
-The dashboard is a static, zero-build, offline-first SPA served directly by FastAPI on the home LAN. It must remain 100% functional during an ONT or ISP outage.
+The dashboard is a static, zero-build, offline-first SPA served directly by FastAPI on the home LAN. It must remain 100% functional during an ONT or ISP outage. Zero-CDN, vendored ECharts, XSS-safe DOM patterns, inline-handler bans, and semantic HTML checks are enforced deterministically by `scripts/check_guardrails.py` (post-edit hook, pre-commit hook, and CI).
 
 ## Zero external assets
 

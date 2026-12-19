@@ -1,83 +1,48 @@
 ---
 name: verify-all
-description: Runs the full local verification matrix for tplink-dashboard matching .github/workflows/ci.yml — Python ruff and pytest (once pyproject.toml exists), shellcheck, actionlint, Dependabot YAML validation, Antigravity customization and context-budget checks, and offline zero-CDN / optional demo smoke checks.
+description: Runs the full local verification matrix for tplink-dashboard matching .github/workflows/ci.yml — deterministic guardrails and hook tests, shellcheck, actionlint, Dependabot YAML validation, Python ruff/format/pytest (once pyproject.toml exists), and optional --demo smoke checks.
 ---
 
 # Verify All
 
-Run the complete local verification suite matching `.github/workflows/ci.yml` plus Antigravity `.agents/` customization checks. Execute from the repository root (`/Users/admin/repos/tplink-dashboard`).
+Run the complete local deterministic verification suite matching `.github/workflows/ci.yml`. Execute from the repository root (`/Users/admin/repos/tplink-dashboard`).
 
-## 1. Python lint & tests (skipped cleanly on Day 0)
+## 1. Deterministic guardrails & hook tests
 
 ```sh
-if [ -f pyproject.toml ]; then
-  uv run ruff check src tests
-  uv run pytest -v
-else
-  echo "SKIP: pyproject.toml not present yet (Issue #1 pending)"
-fi
+python3 scripts/check_guardrails.py --mode repo
+python3 -m unittest scripts/test_guardrails.py -v
 ```
 
-- Offline/sandboxed fallback when `.venv` is already synced: `.venv/bin/ruff check src tests && .venv/bin/pytest -v`.
+Covers secrets/real MACs/PEM keys, Node/Docker bans, Python 3.15 pin, `.env.example` & `config.py` polling floor (`>= 15`), config centralization, `from __future__ import annotations`, secret logging, SQL parameterization & WAL pragmas, `finally: logout()`, read-only Deco ops, retry-lib bans, explicit `httpx` timeouts, scheduler `Lock`, zero-CDN & vendored `echarts.min.js`, XSS sinks / `innerHTML` escapes, semantic HTML, skipped tests, `chmod 600 .env`, Antigravity customization & context-budget checks, and hook behavior.
 
-## 2. Shell, workflow & Dependabot lint
+## 2. Shell, workflow, JSON & Dependabot lint
 
 ```sh
-shell_files=(.agents/hooks/*.sh)
+shell_files=(.agents/hooks/*.sh .githooks/*)
 if compgen -G 'deploy/*.sh' >/dev/null; then
   shell_files+=(deploy/*.sh)
 fi
 shellcheck -x "${shell_files[@]}"
 actionlint
+jq empty .agents/hooks.json
 yq -o=json '.' .github/dependabot.yml >/dev/null
 ```
 
-## 3. Antigravity customization & context-budget checks
+## 3. Python lint, format & tests (skipped cleanly on Day 0)
 
 ```sh
-jq empty .agents/hooks.json
-test -x .agents/hooks/guard-owner-actions.sh
-test -x .agents/hooks/post-edit-check.sh
-
-for f in GEMINI.md AGENTS.md; do
-  bytes="$(wc -c < "$f")"
-  [ "$bytes" -lt 24000 ] || { echo "ERROR: $f is $bytes bytes (>= 24000)"; exit 1; }
-  [ "$(head -n1 "$f")" != "---" ] || { echo "ERROR: $f must not have YAML frontmatter"; exit 1; }
-done
-
-for f in .agents/skills/*/SKILL.md; do
-  dir="$(basename "$(dirname "$f")")"
-  python3 -c '
-import sys, pathlib
-lines = pathlib.Path(sys.argv[1]).read_text().splitlines()
-assert lines and lines[0] == "---", f"{sys.argv[1]}: missing opening ---"
-end = lines.index("---", 1)
-fm = "\n".join(lines[1:end])
-assert f"name: {sys.argv[2]}" in fm, f"{sys.argv[1]}: name does not match {sys.argv[2]}"
-assert "description:" in fm, f"{sys.argv[1]}: missing description"
-' "$f" "$dir"
-done
-
-python3 -c '
-import pathlib
-files = [pathlib.Path("AGENTS.md"), *sorted(pathlib.Path(".agents").glob("*.md")), pathlib.Path("docs/product-spec.md")]
-total = sum(len(f.read_text()) for f in files)
-print(f"Total context chars: {total}")
-assert total < 60000, f"Context docs exceed 60000 chars: {total}"
-'
-```
-
-## 4. Offline zero-CDN check (once SPA files exist)
-
-```sh
-if [ -d src/deco_dash/web/static ]; then
-  if grep -rnE 'https?://' src/deco_dash/web/static/index.html src/deco_dash/web/static/styles.css src/deco_dash/web/static/app.js 2>/dev/null; then
-    echo "ERROR: External URL found in offline static SPA assets"
-    exit 1
-  fi
+if [ -f pyproject.toml ]; then
+  uv run ruff check src tests
+  uv run ruff format --check src tests
+  uv run pytest -v
+else
+  echo "SKIP: pyproject.toml not present yet (Issue #3 pending)"
 fi
 ```
 
-## 5. Optional `--demo` smoke check (once CLI & API exist)
+- Offline/sandboxed fallback when `.venv` is already synced: `.venv/bin/ruff check src tests && .venv/bin/ruff format --check src tests && .venv/bin/pytest -v`.
+
+## 4. Optional `--demo` smoke check (once CLI & API exist)
 
 Boot `uv run deco-dash serve --demo --host 127.0.0.1 --port <free-port>` briefly in the background, verify HTTP `200` on `/`, `/api/overview`, and `/api/health` (confirming `DECO_PASSWORD` is redacted), then cleanly terminate the test process. Never run non-demo `serve`, `discover`, or `speedtest` during automated verification.

@@ -27,45 +27,66 @@ if [[ -z "$path" ]] || [[ ! -f "$ROOT/$rel" ]]; then
   exit 0
 fi
 
-check_out=""
+combined=""
 rc=0
 
+append_failure() {
+  local label="$1"
+  local msg="$2"
+  rc=1
+  if [[ -n "$combined" ]]; then
+    combined+=$'\n\n'
+  fi
+  combined+="[$label]"$'\n'"$msg"
+}
+
+lint_out=""
+lint_rc=0
 case "$rel" in
   .agents/hooks.json)
-    check_out="$(jq empty "$ROOT/$rel" 2>&1)" || rc=$?
+    lint_out="$(jq empty "$ROOT/$rel" 2>&1)" || lint_rc=$?
     ;;
-  .agents/hooks/*.sh|deploy/*.sh)
+  .agents/hooks/*.sh|.githooks/*|deploy/*.sh)
     if command -v shellcheck >/dev/null 2>&1; then
-      check_out="$(shellcheck -x "$ROOT/$rel" 2>&1)" || rc=$?
+      lint_out="$(shellcheck -x "$ROOT/$rel" 2>&1)" || lint_rc=$?
     fi
     ;;
   .github/workflows/*.yml|.github/workflows/*.yaml)
     if command -v actionlint >/dev/null 2>&1; then
-      check_out="$(actionlint "$ROOT/$rel" 2>&1)" || rc=$?
+      lint_out="$(actionlint "$ROOT/$rel" 2>&1)" || lint_rc=$?
     fi
     ;;
   .github/dependabot.yml|.github/dependabot.yaml)
     if command -v yq >/dev/null 2>&1; then
-      check_out="$(yq -o=json '.' "$ROOT/$rel" 2>&1 >/dev/null)" || rc=$?
+      lint_out="$(yq -o=json '.' "$ROOT/$rel" 2>&1 >/dev/null)" || lint_rc=$?
     fi
     ;;
   src/*.py|tests/*.py)
     if [[ -f "$ROOT/pyproject.toml" ]]; then
       if [[ -x "$ROOT/.venv/bin/ruff" ]]; then
-        check_out="$("$ROOT/.venv/bin/ruff" check "$ROOT/$rel" 2>&1)" || rc=$?
+        lint_out="$("$ROOT/.venv/bin/ruff" check "$ROOT/$rel" 2>&1)" || lint_rc=$?
       elif command -v ruff >/dev/null 2>&1; then
-        check_out="$(ruff check "$ROOT/$rel" 2>&1)" || rc=$?
+        lint_out="$(ruff check "$ROOT/$rel" 2>&1)" || lint_rc=$?
       fi
     fi
     ;;
-  *)
-    printf '{}\n'
-    exit 0
-    ;;
 esac
 
+if [[ "$lint_rc" -ne 0 ]]; then
+  append_failure "linter" "$lint_out"
+fi
+
+if [[ -f "$ROOT/scripts/check_guardrails.py" ]] && command -v python3 >/dev/null 2>&1; then
+  guard_out=""
+  guard_rc=0
+  guard_out="$(python3 "$ROOT/scripts/check_guardrails.py" --root "$ROOT" --file "$ROOT/$rel" 2>&1)" || guard_rc=$?
+  if [[ "$guard_rc" -ne 0 ]]; then
+    append_failure "guardrails" "$guard_out"
+  fi
+fi
+
 if [[ "$rc" -ne 0 ]]; then
-  out="${check_out:0:2000}"
+  out="${combined:0:2000}"
   jq -nc --arg rel "$rel" --arg out "$out" \
     '{overwriteResult: ("File saved, but post-edit hook check failed for " + $rel + ":\n\n" + $out)}'
   exit 0

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+
+python3 "$ROOT/scripts/check_guardrails.py" --mode staged
+
+shell_files=()
+workflow_files=()
+py_files=()
+
+while IFS= read -r -d '' f; do
+  case "$f" in
+    .agents/hooks/*.sh|.githooks/*|deploy/*.sh)
+      if [[ -f "$ROOT/$f" ]]; then
+        shell_files+=("$ROOT/$f")
+      fi
+      ;;
+    .github/workflows/*.yml|.github/workflows/*.yaml)
+      if [[ -f "$ROOT/$f" ]]; then
+        workflow_files+=("$ROOT/$f")
+      fi
+      ;;
+  esac
+  case "$f" in
+    src/*.py|tests/*.py|scripts/*.py)
+      if [[ -f "$ROOT/$f" ]]; then
+        py_files+=("$ROOT/$f")
+      fi
+      ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if [[ "${#shell_files[@]}" -gt 0 ]] && command -v shellcheck >/dev/null 2>&1; then
+  shellcheck -x "${shell_files[@]}"
+fi
+
+if [[ "${#workflow_files[@]}" -gt 0 ]] && command -v actionlint >/dev/null 2>&1; then
+  actionlint "${workflow_files[@]}"
+fi
+
+if [[ "${#py_files[@]}" -gt 0 ]] && [[ -f "$ROOT/pyproject.toml" ]]; then
+  if [[ -x "$ROOT/.venv/bin/ruff" ]]; then
+    "$ROOT/.venv/bin/ruff" check "${py_files[@]}"
+  elif command -v ruff >/dev/null 2>&1; then
+    ruff check "${py_files[@]}"
+  fi
+fi

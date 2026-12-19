@@ -17,20 +17,26 @@ Read these before changing anything:
 5. `CONTRACTS.md` — shared shapes across config, DB, Deco client, collectors, API, and CLI.
 6. `HANDOFF.md` — current status, verification log, and next slice.
 
-Before opening a PR (once `pyproject.toml` exists), run:
+## Deterministic guardrails (never LLM-enforced)
+
+All repo guardrails are enforced deterministically by code, hooks, git hooks, and CI — never relied on via LLM review or memory:
+- **Pre-tool guard:** `.agents/hooks/guard-owner-actions.sh` (`.agents/hooks.json`) hard-denies secrets/force-push/`gh secret` and gates live/deploy/mutating/guardrail-file edits with `force_ask`.
+- **Post-edit check:** `.agents/hooks/post-edit-check.sh` runs linters plus `scripts/check_guardrails.py --file`.
+- **Static checker & tests:** `scripts/check_guardrails.py` and `scripts/test_guardrails.py` (secrets, real MACs, Node/Docker bloat, Python 3.15 pin, polling floor, config centralization, SQL parameterization/WAL, `finally: logout()`, read-only Deco, explicit `httpx` timeout, mutex, zero-CDN/XSS/semantic HTML, skipped tests, `chmod 600 .env`, diff size, branch/`Closes #N`/commit-subject rules, customization budgets).
+- **Local git hooks:** Enable once per clone with `git config core.hooksPath .githooks` (runs `pre-commit` and `commit-msg`).
+- **CI:** `.github/workflows/ci.yml` runs `repo-checks`, `pr-guardrails`, and `python-checks`.
+
+Before opening a PR:
 ```sh
-uv run ruff check src tests && uv run pytest -v
+python3 scripts/check_guardrails.py --mode repo
+python3 -m unittest scripts/test_guardrails.py -v
+uv run ruff check src tests && uv run pytest -v  # once pyproject.toml exists
 ```
-When editing `.agents/hooks/*.sh`, `deploy/*.sh`, or `.github/workflows/*.yml`, also run `shellcheck -x` and `actionlint`.
+When editing `.agents/hooks/*.sh`, `.githooks/*`, `deploy/*.sh`, or `.github/workflows/*.yml`, also run `shellcheck -x` and `actionlint`.
 
-Keep diffs at or under **300 changed lines** and **8 files** (excluding lockfiles and deleted files), structured as one vertical slice (code + test + doc). PR bodies must include `Closes #N`.
+Keep diffs at or under **300 changed lines** and **8 files** (excluding `uv.lock`, `src/deco_dash/web/static/vendor/*`, and deleted files), structured as one vertical slice (code + test + doc). PR bodies must include `Closes #N`.
 
-## Forbidden for agents
+## Forbidden actions (enforced by hooks)
 
-A human may run these deliberately; agents and automation must not:
-- Read, print, log, source, or commit `.env`, `.env.*` (other than `.env.example`), `DECO_PASSWORD`, `sysauth` cookies, or `*.pem`/`*.key` files.
-- Run live router commands (`deco-dash discover`, `deco-dash speedtest`, or `deco-dash serve` without `--demo`) without explicit human approval (the router allows only one active admin session).
-- Run `deploy/install-macos.sh`, `deploy/uninstall-macos.sh`, or `launchctl` commands.
-- Lower `DECO_POLL_INTERVAL_SEC` below `15`, remove `finally: logout()` from Deco sessions, or add retry storms on HTTP `403` / auth errors.
-- Add external CDN, font, script, or image URLs to `src/deco_dash/web/static/`.
-- Force-push (`git push --force`), run `gh secret`, or perform unrequested `gh` write actions.
+- **Hard-denied (`deny`):** reading/editing/sourcing/staging `.env` or `.env.*` (other than `.env.example`), `*.pem`/`*.key`/SSH private keys, `printenv`, `$DECO_PASSWORD`/`$SYSAUTH` expansion, `gh secret`, and force pushes (`git push -f/--force/--force-with-lease/--mirror/--delete/+refspec`).
+- **Owner-approval required (`force_ask`):** live router commands (`deco-dash discover`, `deco-dash speedtest`, non-demo `deco-dash serve`, HTTP/network probes to `192.168.1.1`), `launchctl`, `install-macos.sh`/`uninstall-macos.sh`, `git commit`, `git push`, `gh pr create`/`gh pr merge`/`gh workflow run`/`gh api`/mutating `gh` commands, and edits to `.agents/hooks*`, `scripts/*guardrails.py`, `.githooks/*`, or `.github/workflows/*`.

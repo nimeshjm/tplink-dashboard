@@ -42,6 +42,29 @@ in_repo_cwd() {
   [[ -n "$cwd" && ( "$cwd" == "$REPO_ROOT" || "$cwd" == "$REPO_ROOT/"* ) ]]
 }
 
+norm_rel_path() {
+  local p="$1"
+  local rel="$p"
+  if [[ "$p" == "$REPO_ROOT/"* ]]; then
+    rel="${p#"$REPO_ROOT/"}"
+  elif [[ -n "$cwd" && "$p" != /* ]]; then
+    rel="${cwd}/$p"
+    rel="${rel#"$REPO_ROOT/"}"
+  fi
+  rel="${rel#./}"
+  printf '%s' "$rel"
+}
+
+is_guarded_rel_path() {
+  local rel="$1"
+  case "$rel" in
+    .agents/hooks.json|.agents/hooks/*|scripts/check_guardrails.py|scripts/test_guardrails.py|.githooks/*|.github/workflows/*)
+      return 0
+      ;;
+  esac
+  return 1
+}
+
 gh_repo_arg_ok() {
   local s="$1" target="$2"
   local -a toks=()
@@ -100,7 +123,7 @@ gh_repo_arg_ok() {
 }
 
 case "$tool" in
-  read_file)
+  read_file|edit_file|write_file)
     path="$(jq -r '.toolCall.args.Path // ""' <<<"$payload")"
     base="${path##*/}"
     # Explicitly allow .env.example (committed template with no secrets).
@@ -109,8 +132,15 @@ case "$tool" in
     fi
     re_env_file='^\.env($|\.)'
     re_key_file='\.(pem|key)$'
-    if [[ "$base" =~ $re_env_file ]] || [[ "$base" =~ $re_key_file ]]; then
-      deny "Blocked by .agents/hooks.json: reading .env, .pem, or .key secret files is forbidden (.env.example is allowed)."
+    re_ssh_key='^(id_rsa|id_ed25519|id_ecdsa)$'
+    if [[ "$base" =~ $re_env_file ]] || [[ "$base" =~ $re_key_file ]] || [[ "$base" =~ $re_ssh_key ]]; then
+      deny "Blocked by .agents/hooks.json: accessing .env, .pem, .key, or SSH private key files is forbidden (.env.example is allowed)."
+    fi
+    if [[ "$tool" == "edit_file" || "$tool" == "write_file" ]]; then
+      rel="$(norm_rel_path "$path")"
+      if is_guarded_rel_path "$rel"; then
+        force_ask "Modifying guardrail, hook, or CI file requires explicit approval: $rel"
+      fi
     fi
     allow
     ;;
@@ -119,38 +149,72 @@ case "$tool" in
     bypass="$(jq -r '.toolCall.args.BypassSandbox // false' <<<"$payload")"
     NL=$'\n'
 
-    # Hard deny: reading or sourcing .env / .env.* (except .env.example) or .pem / .key files.
-    # Bash ERE does not support negative lookahead, so strip safe .env.example tokens first.
+    # Strip safe .env.example tokens before scanning for .env access (Bash ERE lacks lookahead).
     cmd_no_example="${cmd//.env.example/__ENV_EXAMPLE_SAFE__}"
-    re_env_cmd='(^|[[:space:];&|(])(cat|head|tail|less|more|sed|awk|grep|rg|bat|source|\.)[[:space:]<]+([^;&|'"$NL"']*[[:space:]/'"'"'"<])?\.env(\.[A-Za-z0-9_.-]+)?([[:space:]"'"'"';&|)]|$)'
-    re_key_cmd='(^|[[:space:];&|(])(cat|head|tail|less|more|sed|awk|grep|rg|bat)[[:space:]<]+[^;&|'"$NL"']*\.(pem|key)([[:space:]"'"'"';&|)]|$)'
-    if [[ "$cmd_no_example" =~ $re_env_cmd ]] || [[ "$cmd" =~ $re_key_cmd ]]; then
-      deny "Blocked by .agents/hooks.json: reading or sourcing .env, .pem, or .key secret files is forbidden (.env.example is allowed)."
+
+    # Hard deny: reading/sourcing/copying/staging .env / .env.*, .pem / .key, or SSH private keys.
+    secret_cmds='cat|head|tail|less|more|sed|awk|grep|rg|bat|source|\.|cp|mv|ln|tee|nl|od|xxd|hexdump|strings|base64|jq|yq|tr|cut|sort|uniq|wc|diff|cmp|file|stat|python3?|uv|ruby|perl|node|sh|bash|zsh'
+    re_env_cmd='(^|[[:space:];&|(])('"$secret_cmds"')[[:space:]<]+([^;&|'"$NL"']*[[:space:]/'"'"'"<])?\.env(\.[A-Za-z0-9_.-]+)?([[:space:]"'"'"';&|)]|$)'
+    re_env_redir='<[[:space:]]*([^;&|'"$NL"']*/)?\.env(\.[A-Za-z0-9_.-]+)?([[:space:]"'"'"';&|)]|$)'
+    re_key_cmd='(^|[[:space:];&|(])('"$secret_cmds"')[[:space:]<]+[^;&|'"$NL"']*(\.(pem|key)|(^|[[:space:]/'"'"'"])(id_rsa|id_ed25519|id_ecdsa))([[:space:]"'"'"';&|)]|$)'
+    re_git_stage_secret='(^|[;|&('"$NL"'])[[:space:]]*git[[:space:]]+(add|stage)[[:space:]]+[^;&|'"$NL"']*((\.env(\.[A-Za-z0-9_.-]+)?)|(\.(pem|key))|(id_rsa|id_ed25519|id_ecdsa))([[:space:]"'"'"';&|)]|$)'
+    if [[ "$cmd_no_example" =~ $re_env_cmd ]] || [[ "$cmd_no_example" =~ $re_env_redir ]] || [[ "$cmd" =~ $re_key_cmd ]] || [[ "$cmd_no_example" =~ $re_git_stage_secret ]]; then
+      deny "Blocked by .agents/hooks.json: accessing, copying, or staging .env, .pem, .key, or SSH private key files is forbidden (.env.example is allowed)."
+    fi
+
+    # Hard deny: dumping environment or expanding secret variables.
+    cmd_pos='(^|[;|&('"$NL"'])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((uv|python3?)[[:space:]]+(run[[:space:]]+|-m[[:space:]]+))?'
+    end_tok='([[:space:];&|)]|$)'
+    re_printenv="${cmd_pos}printenv${end_tok}"
+    re_secret_var='\$\{?(DECO_PASSWORD|SYSAUTH)(\}|[^A-Za-z0-9_]|$)'
+    if [[ "$cmd" =~ $re_printenv ]] || [[ "$cmd" =~ $re_secret_var ]]; then
+      deny "Blocked by .agents/hooks.json: printenv and secret variable expansion (DECO_PASSWORD/SYSAUTH) are forbidden."
+    fi
+
+    # Hard deny: gh secret and force pushes.
+    re_gh_secret="${cmd_pos}gh[[:space:]]+secret${end_tok}"
+    re_git_push_any="${cmd_pos}git[[:space:]]+([^;&|${NL}]*[[:space:]])?push${end_tok}"
+    re_git_force_flag='(^|[[:space:]])(-f|--force|--force-with-lease|--mirror|--delete)([[:space:]=;&|)]|$)'
+    re_git_plus_ref='(^|[[:space:]])\+[A-Za-z0-9._/-]+'
+    if [[ "$cmd" =~ $re_gh_secret ]]; then
+      deny "Blocked by .agents/hooks.json: gh secret is forbidden."
+    fi
+    if [[ "$cmd" =~ $re_git_push_any ]]; then
+      if [[ "$cmd" =~ $re_git_force_flag ]] || [[ "$cmd" =~ $re_git_plus_ref ]]; then
+        deny "Blocked by .agents/hooks.json: force push or ref deletion is forbidden."
+      fi
     fi
 
     # Force explicit approval before any allowlist for owner-only actions.
-    cmd_pos='(^|[;|&('"$NL"'])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((uv|python3?)[[:space:]]+(run[[:space:]]+|-m[[:space:]]+))?'
-    end_tok='([[:space:];&|)]|$)'
     re_help='(^|[[:space:]])(-h|--help)([[:space:];&|)]|$)'
     re_demo='(^|[[:space:]])--demo([[:space:];&|)]|$)'
+    deco_prefix='(^|[;|&('"$NL"'])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((uv[[:space:]]+run[[:space:]]+)?((python3?[[:space:]]+-m[[:space:]]+deco_dash(\.cli)?)|([^[:space:];&|'"$NL"']*/)?deco-dash))[[:space:]]+'
 
-    re_gh_secret="${cmd_pos}gh[[:space:]]+secret${end_tok}"
     re_gh_workflow_run="${cmd_pos}gh[[:space:]]+workflow[[:space:]]+run${end_tok}"
     re_gh_pr_merge="${cmd_pos}gh[[:space:]]+pr[[:space:]]+merge${end_tok}"
+    re_gh_api="${cmd_pos}gh[[:space:]]+api${end_tok}"
+    re_gh_mut="${cmd_pos}gh[[:space:]]+(issue|pr|label|release|repo)[[:space:]]+(create|comment|edit|close|reopen|delete|ready|review)${end_tok}"
     re_launchctl="${cmd_pos}launchctl${end_tok}"
-    re_deploy_script="${cmd_pos}((bash|sh)[[:space:]]+)?(\./)?deploy/(install|uninstall)-macos\.sh${end_tok}"
-    re_deco_discover="${cmd_pos}deco-dash[[:space:]]+discover${end_tok}"
-    re_deco_speedtest="${cmd_pos}deco-dash[[:space:]]+speedtest${end_tok}"
-    re_deco_serve="${cmd_pos}deco-dash[[:space:]]+serve${end_tok}"
+    re_deploy_script="${cmd_pos}((bash|sh|zsh)[[:space:]]+)?([^[:space:];&|${NL}]*/)?(install|uninstall)-macos\.sh${end_tok}"
+    re_deco_discover="${deco_prefix}discover${end_tok}"
+    re_deco_speedtest="${deco_prefix}speedtest${end_tok}"
+    re_deco_serve="${deco_prefix}serve${end_tok}"
+    re_router_probe="${cmd_pos}(curl|wget|nc|http)[[:space:]]+[^;&|${NL}]*192\.168\.1\.1([^0-9]|$)"
+    guarded_path='(\.agents/hooks|scripts/(check|test)_guardrails\.py|\.githooks/|\.github/workflows/)'
+    re_guard_shell_mut='(^|[;|&('"$NL"'])[[:space:]]*(rm|mv|cp|chmod|tee|sed[[:space:]]+-i)[[:space:]]+[^;&|'"$NL"']*'"$guarded_path"
+    re_guard_redir='>[[:space:]]*[^;&|'"$NL"']*'"$guarded_path"
 
-    if [[ "$cmd" =~ $re_gh_secret ]]; then
-      force_ask "Owner-only action requires explicit approval: gh secret."
-    fi
     if [[ "$cmd" =~ $re_gh_workflow_run ]]; then
       force_ask "Owner-only action requires explicit approval: gh workflow run."
     fi
     if [[ "$cmd" =~ $re_gh_pr_merge ]]; then
       force_ask "Owner-only action requires explicit approval: gh pr merge."
+    fi
+    if [[ "$cmd" =~ $re_gh_api ]]; then
+      force_ask "Owner-only action requires explicit approval: gh api."
+    fi
+    if [[ "$cmd" =~ $re_gh_mut ]]; then
+      force_ask "Owner-only action requires explicit approval: mutating gh command."
     fi
     if [[ "$cmd" =~ $re_launchctl ]]; then
       force_ask "Owner-only action requires explicit approval: launchctl."
@@ -167,38 +231,31 @@ case "$tool" in
     if [[ "$cmd" =~ $re_deco_serve ]] && [[ ! "$cmd" =~ $re_demo ]] && [[ ! "$cmd" =~ $re_help ]]; then
       force_ask "Live router server requires explicit approval: deco-dash serve without --demo."
     fi
-
-    # Allowlist single, non-chained local git and repo-scoped gh commands.
-    re_shell_meta='[;&|<>()$`'"$NL"']'
-    if [[ ! "$cmd" =~ $re_shell_meta ]]; then
-      re_git_repo='^[[:space:]]*git[[:space:]]+(status|diff|log|show|branch|add|commit|push|fetch|pull|checkout|switch|restore|stash|rev-parse|ls-files|remote)([[:space:]]|$)'
-      re_git_push='^[[:space:]]*git[[:space:]]+push([[:space:]]|$)'
-      re_git_push_bad='(^|[[:space:]])(-f|--force|--force-with-lease|--mirror|--delete)([[:space:]]|$)|https?://|ssh://|git@'
-      if in_repo_cwd && [[ "$cmd" =~ $re_git_repo ]]; then
-        if [[ ! "$cmd" =~ $re_git_push ]] || [[ ! "$cmd" =~ $re_git_push_bad ]]; then
-          allow
-        fi
-      fi
-
-      re_gh_repo='^[[:space:]]*gh[[:space:]]+(issue[[:space:]]+(list|view|comment|create|edit|close|reopen)|pr[[:space:]]+(list|view|comment|create|checks|diff|status)|run[[:space:]]+(list|view|watch|download)|label[[:space:]]+(list|create)|repo[[:space:]]+view)([[:space:]]|$)'
-      if [[ "$cmd" =~ $re_gh_repo ]] && gh_repo_arg_ok "$cmd" "$TARGET_REPO"; then
-        allow
-      fi
-
-      re_gh_readonly='^[[:space:]]*gh[[:space:]]+(issue[[:space:]]+(list|view)|pr[[:space:]]+(list|view))([[:space:]]|$)'
-      if [[ "$cmd" =~ $re_gh_readonly ]]; then
-        allow
-      fi
+    if [[ "$cmd" =~ $re_router_probe ]]; then
+      force_ask "Direct network probe to Deco router (192.168.1.1) requires explicit approval."
+    fi
+    if [[ "$cmd" =~ $re_guard_shell_mut ]] || [[ "$cmd" =~ $re_guard_redir ]]; then
+      force_ask "Modifying guardrail, hook, or CI files via shell requires explicit approval."
     fi
 
-    # Remaining force pushes or non-allowlisted git/gh mutating commands.
+    # Require explicit approval for git commit / git push.
     re_git_mut="${cmd_pos}git[[:space:]]+([^;&|${NL}]*[[:space:]])?(commit|push)${end_tok}"
-    re_gh_mut="${cmd_pos}gh[[:space:]]+pr[[:space:]]+create${end_tok}"
     if [[ "$cmd" =~ $re_git_mut ]]; then
       force_ask "Owner-only action requires explicit approval: git commit / git push."
     fi
-    if [[ "$cmd" =~ $re_gh_mut ]]; then
-      force_ask "Owner-only action requires explicit approval: gh pr create."
+
+    # Allowlist single, non-chained local non-commit/non-push git and read-only gh commands.
+    re_shell_meta='[;&|<>()$`'"$NL"']'
+    if [[ ! "$cmd" =~ $re_shell_meta ]]; then
+      re_git_repo='^[[:space:]]*git[[:space:]]+(status|diff|log|show|branch|add|fetch|pull|checkout|switch|restore|stash|rev-parse|ls-files|remote)([[:space:]]|$)'
+      if in_repo_cwd && [[ "$cmd" =~ $re_git_repo ]]; then
+        allow
+      fi
+
+      re_gh_repo='^[[:space:]]*gh[[:space:]]+(issue[[:space:]]+(list|view)|pr[[:space:]]+(list|view|checks|diff|status)|run[[:space:]]+(list|view|watch)|label[[:space:]]+list|repo[[:space:]]+view)([[:space:]]|$)'
+      if [[ "$cmd" =~ $re_gh_repo ]] && gh_repo_arg_ok "$cmd" "$TARGET_REPO"; then
+        allow
+      fi
     fi
 
     if [[ "$bypass" == "true" ]]; then

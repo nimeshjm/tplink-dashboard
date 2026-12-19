@@ -25,8 +25,8 @@ No Docker and no Node.js runtime are required. The web UI works completely offli
 
 ## What agents may never do
 
-- Read, print, log, source, or commit `.env`, `.env.*` (other than `.env.example`), `DECO_PASSWORD`, `sysauth` cookies, or `*.pem`/`*.key`.
-- Run live router commands (`deco-dash discover`, `deco-dash speedtest`, or `deco-dash serve` without `--demo`) without explicit human approval.
-- Run `deploy/install-macos.sh`, `deploy/uninstall-macos.sh`, or `launchctl` mutations.
-- Lower `DECO_POLL_INTERVAL_SEC < 15`, remove `finally: logout()`, or add external CDN calls to `web/static/`.
-- Force-push, alter repository secrets (`gh secret`), or merge/deploy without owner instruction.
+Enforced deterministically by `.agents/hooks/guard-owner-actions.sh`, `.agents/hooks/post-edit-check.sh`, `scripts/check_guardrails.py`, `.githooks/`, and `.github/workflows/ci.yml` — never by LLM self-enforcement:
+
+- **Hard-denied (`deny`):** Read, edit, print, log, source, or commit `.env`, `.env.*` (other than `.env.example`), `DECO_PASSWORD`, `sysauth` cookies, `*.pem`/`*.key`/SSH private keys, `printenv`, `gh secret`, or force-push.
+- **Owner-approval required (`force_ask`):** Live router commands (`deco-dash discover`, `deco-dash speedtest`, non-demo `deco-dash serve`, probes to `192.168.1.1`), `install-macos.sh`/`uninstall-macos.sh`, `launchctl`, `git commit`/`git push`, mutating `gh` commands, and edits to hook/guardrail/CI files.
+- **Statically blocked:** Lowering `DECO_POLL_INTERVAL_SEC < 15`, removing `finally: logout()`, adding retry libraries or mutating Deco operations, SQL string interpolation, or adding external CDN/XSS sinks to `web/static/`.
