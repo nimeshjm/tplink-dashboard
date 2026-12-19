@@ -4,18 +4,18 @@ Decomposition of [PLAN.md](../PLAN.md) into **12 small vertical-slice issues** (
 
 | Order | GitHub Issue | Slice Title | Risk | Depends on |
 |---|---|---|---|---|
-| 1 | *(pending creation)* | Scaffold Python 3.15 `uv` project, `.env.example`, and typed `config.py` | `risk:low` | none |
-| 2 | *(pending creation)* | Implement SQLite WAL schema and snapshot write helpers (`db.py`) | `risk:high` | #1 |
-| 3 | *(pending creation)* | Add SQLite read queries, downsampling, alias updates, and retention pruning | `risk:low` | #2 |
-| 4 | *(pending creation)* | Implement Deco XE75 Pro RSA and AES-128-CBC crypto primitives | `risk:high` | #1 |
-| 5 | *(pending creation)* | Add Deco domain models and defensive field normalizers | `risk:low` | #1 |
-| 6 | *(pending creation)* | Implement serialized Deco LuCI async client with `logout`-in-`finally` and 403 backoff | `risk:high` | #4, #5 |
-| 7 | *(pending creation)* | Add mesh demo simulator and initial CLI (`discover`, `db-stats`) | `risk:low` | #3, #6 |
-| 8 | *(pending creation)* | Implement out-of-band WAN ICMP probe collector and macOS `ping` parser | `risk:low` | #1 |
-| 9 | *(pending creation)* | Implement mutex-guarded 1 Gbps speedtest collector (Ookla CLI + Cloudflare fallback) | `risk:low` | #1 |
-| 10 | *(pending creation)* | Implement async scheduler and FastAPI REST API (`/api/*`) | `risk:high` | #3, #7, #8, #9 |
-| 11 | *(pending creation)* | Build offline dark-mode NOC SPA with vendored ECharts and XSS tests | `risk:low` | #10 |
-| 12 | *(pending creation)* | Complete CLI (`serve`, `speedtest`), macOS `launchd` deployment kit, and `README` | `risk:high` | #10, #11 |
+| 1 | [#3](https://github.com/nimeshjm/tplink-dashboard/issues/3) | Scaffold Python 3.15 `uv` project, `.env.example`, and typed `config.py` | `risk:low` | none |
+| 2 | [#4](https://github.com/nimeshjm/tplink-dashboard/issues/4) | Implement SQLite WAL schema and snapshot write helpers (`db.py`) | `risk:high` | #3 |
+| 3 | [#9](https://github.com/nimeshjm/tplink-dashboard/issues/9) | Add SQLite read queries, downsampling, alias updates, and retention pruning | `risk:low` | #4 |
+| 4 | [#5](https://github.com/nimeshjm/tplink-dashboard/issues/5) | Implement Deco XE75 Pro RSA and AES-128-CBC crypto primitives | `risk:high` | #3 |
+| 5 | [#6](https://github.com/nimeshjm/tplink-dashboard/issues/6) | Add Deco domain models and defensive field normalizers | `risk:low` | #3 |
+| 6 | [#10](https://github.com/nimeshjm/tplink-dashboard/issues/10) | Implement serialized Deco LuCI async client with `logout`-in-`finally` and 403 backoff | `risk:high` | #5, #6 |
+| 7 | [#11](https://github.com/nimeshjm/tplink-dashboard/issues/11) | Add mesh demo simulator and initial CLI (`discover`, `db-stats`) | `risk:low` | #9, #10 |
+| 8 | [#7](https://github.com/nimeshjm/tplink-dashboard/issues/7) | Implement out-of-band WAN ICMP probe collector and macOS `ping` parser | `risk:low` | #3 |
+| 9 | [#8](https://github.com/nimeshjm/tplink-dashboard/issues/8) | Implement mutex-guarded 1 Gbps speedtest collector (Ookla CLI + Cloudflare fallback) | `risk:low` | #3 |
+| 10 | [#12](https://github.com/nimeshjm/tplink-dashboard/issues/12) | Implement async scheduler and FastAPI REST API (`/api/*`) | `risk:high` | #7, #8, #9, #11 |
+| 11 | [#13](https://github.com/nimeshjm/tplink-dashboard/issues/13) | Build offline dark-mode NOC SPA with vendored ECharts and XSS tests | `risk:low` | #12 |
+| 12 | [#14](https://github.com/nimeshjm/tplink-dashboard/issues/14) | Complete CLI (`serve`, `speedtest`), macOS `launchd` deployment kit, and `README` | `risk:high` | #12, #13 |
 
 ## Slice details
 
