@@ -1,6 +1,6 @@
 ---
 name: verify-all
-description: Runs the full local verification matrix for tplink-dashboard matching .github/workflows/ci.yml — deterministic guardrails and hook tests, shellcheck, actionlint, Dependabot YAML validation, Python ruff/format/pytest (once pyproject.toml exists), and optional --demo smoke checks.
+description: Runs the full local verification matrix for tplink-dashboard matching .github/workflows/ci.yml — deterministic guardrails and hook tests, shellcheck, actionlint, zizmor, Dependabot YAML validation, Python ruff/format/pytest (once pyproject.toml exists), and optional --demo smoke checks.
 ---
 
 # Verify All
@@ -30,9 +30,14 @@ if compgen -G 'deploy/*.sh' >/dev/null; then
 fi
 shellcheck -x "${shell_files[@]}"
 actionlint
+if command -v zizmor >/dev/null 2>&1; then
+  zizmor --offline --no-progress .
+fi
 jq empty .agents/hooks.json
 yq -o=json '.' .github/dependabot.yml >/dev/null
 ```
+
+`zizmor` is optional locally (`brew install zizmor`) and runs automatically in CI (`repo-checks`).
 
 ## 3. Python lint, format & tests (skipped cleanly on Day 0)
 

@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import stat
 import subprocess
 import sys
 import tempfile
@@ -67,7 +69,7 @@ def _run_guard_hook(tool_name: str, args: dict, cwd: str = "", bypass: bool = Fa
     return json.loads(proc.stdout)
 
 
-def _run_post_edit_hook(path: pathlib.Path) -> dict:
+def _run_post_edit_hook(path: pathlib.Path, env: dict | None = None) -> dict:
     payload = {
         "cwd": str(REPO_ROOT),
         "toolCall": {
@@ -81,6 +83,7 @@ def _run_post_edit_hook(path: pathlib.Path) -> dict:
         text=True,
         capture_output=True,
         check=True,
+        env=env,
     )
     return json.loads(proc.stdout)
 
@@ -497,6 +500,46 @@ class TestPostEditCheckHook(unittest.TestCase):
             finally:
                 if temp_rel.exists():
                     temp_rel.unlink()
+
+    def test_post_edit_runs_zizmor_on_dependabot_and_workflows(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            bin_dir = pathlib.Path(td)
+            fake_zizmor = bin_dir / "zizmor"
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+
+            # Case 1: pass — require --offline flag and exit 0.
+            fake_zizmor.write_text(
+                "#!/usr/bin/env bash\n"
+                "for arg in \"$@\"; do\n"
+                "  if [[ \"$arg\" == \"--offline\" ]]; then\n"
+                "    exit 0\n"
+                "  fi\n"
+                "done\n"
+                "echo 'missing --offline' >&2\n"
+                "exit 2\n",
+                encoding="utf-8",
+            )
+            fake_zizmor.chmod(fake_zizmor.stat().st_mode | stat.S_IXUSR)
+            self.assertEqual(
+                _run_post_edit_hook(REPO_ROOT / ".github/dependabot.yml", env=env), {}
+            )
+            self.assertEqual(
+                _run_post_edit_hook(REPO_ROOT / ".github/workflows/ci.yml", env=env), {}
+            )
+
+            # Case 2: fail — surface zizmor failure under [zizmor].
+            fake_zizmor.write_text(
+                "#!/usr/bin/env bash\n"
+                "echo 'warning[dependabot-cooldown]: insufficient cooldown' >&2\n"
+                "exit 13\n",
+                encoding="utf-8",
+            )
+            fake_zizmor.chmod(fake_zizmor.stat().st_mode | stat.S_IXUSR)
+            res = _run_post_edit_hook(REPO_ROOT / ".github/dependabot.yml", env=env)
+            self.assertIn("overwriteResult", res)
+            self.assertIn("[zizmor]", res["overwriteResult"])
+            self.assertIn("dependabot-cooldown", res["overwriteResult"])
 
 
 if __name__ == "__main__":

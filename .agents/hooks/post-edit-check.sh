@@ -76,6 +76,19 @@ if [[ "$lint_rc" -ne 0 ]]; then
   append_failure "linter" "$lint_out"
 fi
 
+case "$rel" in
+  .github/workflows/*.yml|.github/workflows/*.yaml|.github/dependabot.yml|.github/dependabot.yaml)
+    if command -v zizmor >/dev/null 2>&1; then
+      zizmor_out=""
+      zizmor_rc=0
+      zizmor_out="$(zizmor --offline --no-progress "$ROOT/$rel" 2>&1)" || zizmor_rc=$?
+      if [[ "$zizmor_rc" -ne 0 ]]; then
+        append_failure "zizmor" "$zizmor_out"
+      fi
+    fi
+    ;;
+esac
+
 if [[ -f "$ROOT/scripts/check_guardrails.py" ]] && command -v python3 >/dev/null 2>&1; then
   guard_out=""
   guard_rc=0

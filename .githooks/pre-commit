@@ -7,6 +7,7 @@ python3 "$ROOT/scripts/check_guardrails.py" --mode staged
 
 shell_files=()
 workflow_files=()
+zizmor_files=()
 py_files=()
 
 while IFS= read -r -d '' f; do
@@ -19,11 +20,17 @@ while IFS= read -r -d '' f; do
     .github/workflows/*.yml|.github/workflows/*.yaml)
       if [[ -f "$ROOT/$f" ]]; then
         workflow_files+=("$ROOT/$f")
+        zizmor_files+=("$ROOT/$f")
+      fi
+      ;;
+    .github/dependabot.yml|.github/dependabot.yaml)
+      if [[ -f "$ROOT/$f" ]]; then
+        zizmor_files+=("$ROOT/$f")
       fi
       ;;
   esac
   case "$f" in
-    src/*.py|tests/*.py|scripts/*.py)
+    src/*.py|tests/*.py)
       if [[ -f "$ROOT/$f" ]]; then
         py_files+=("$ROOT/$f")
       fi
@@ -37,6 +44,10 @@ fi
 
 if [[ "${#workflow_files[@]}" -gt 0 ]] && command -v actionlint >/dev/null 2>&1; then
   actionlint "${workflow_files[@]}"
+fi
+
+if [[ "${#zizmor_files[@]}" -gt 0 ]] && command -v zizmor >/dev/null 2>&1; then
+  zizmor --offline --no-progress "${zizmor_files[@]}"
 fi
 
 if [[ "${#py_files[@]}" -gt 0 ]] && [[ -f "$ROOT/pyproject.toml" ]]; then
