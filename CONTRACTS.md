@@ -1,0 +1,139 @@
+# Contracts
+
+Shared interfaces and invariants across config, storage, Deco client, collectors, API, UI, CLI, and deployment. Update this file **before** implementing cross-module changes.
+
+## Index
+
+- `## Principles & Safety Invariants`
+- `## Config & Environment Contract`
+- `## SQLite Schema & Retention Contract`
+- `## Deco LuCI Crypto & Client Contract`
+- `## Collectors & Scheduler Contract`
+- `## REST API & Offline Web UI Contract`
+- `## CLI & macOS LaunchAgent Contract`
+
+## Principles & Safety Invariants
+
+- **Runtime:** Python `3.15` (pinned in `.python-version`, `requires-python = ">=3.15"`), managed with `uv`.
+- **Single-admin session lock:** TP-Link Deco XE75 Pro firmware allows only one active admin session. Every poll runs strictly serialized: `login -> read -> logout` with `logout()` always inside a `finally` block.
+- **No retry storms:** HTTP `403` / session-busy triggers graceful backoff (`DecoSessionBusyError`); invalid credentials halt aggressive retries (`DecoAuthError`); single-endpoint failures degrade gracefully (`DecoEndpointError`).
+- **Public-repo hygiene:** `nimeshjm/tplink-dashboard` is public. `DECO_PASSWORD` lives only in gitignored `.env` (`chmod 600`). Logs, tests, issues, and `/api/health` never expose credentials, cookies, or real LAN device identifiers.
+- **Offline-first & untrusted text:** UI serves vendored `echarts.min.js` with zero external CDN calls. Router-supplied node nicknames, client names, aliases, and error strings are untrusted free text and must be escaped before DOM insertion.
+
+## Config & Environment Contract
+
+Defined in `src/deco_dash/config.py` via `Settings(BaseSettings)` (`pydantic-settings`), documented in `.env.example`:
+
+| Env Key | Default | Notes / Validation |
+|---|---|---|
+| `DECO_HOST` | `https://192.168.1.1` | HTTPS-only local gateway |
+| `DECO_USERNAME` | `admin` | Router admin username |
+| `DECO_PASSWORD` | `""` | Secret; only in gitignored `.env`, redacted in `/api/health` |
+| `DECO_VERIFY_SSL` | `false` | Router uses a self-signed certificate |
+| `DECO_POLL_INTERVAL_SEC` | `60` | Must validate `>= 15` |
+| `DECO_NODE_POLL_EVERY_N` | `2` | Decouples `device_list` & `wan_ipv4` (default 120s) |
+| `WAN_PROBE_INTERVAL_SEC` | `30` | Out-of-band ICMP probe loop |
+| `WAN_PROBE_TARGETS` | `gateway:192.168.1.1,cloudflare:1.1.1.1,google:8.8.8.8` | Parsed into structured `(name, host)` pairs |
+| `SPEEDTEST_INTERVAL_HOURS` | `6` | `0` disables scheduled runs (on-demand only) |
+| `DB_PATH` | `data/metrics.db` | SQLite WAL database path |
+| `RETENTION_CLIENTS_DAYS` | `30` | Pruning window for `client_snapshots` |
+| `RETENTION_METRICS_DAYS` | `90` | Pruning window for router/node/wan/poll_runs |
+| `RETENTION_SPEEDTESTS_DAYS` | `365` | Pruning window for `speedtests` |
+| `DASHBOARD_HOST` | `0.0.0.0` | LAN bind address |
+| `DASHBOARD_PORT` | `8080` | LAN HTTP port |
+
+## SQLite Schema & Retention Contract
+
+Managed in `src/deco_dash/db.py` via `aiosqlite` with pragmas on every open:
+- `PRAGMA journal_mode=WAL;`
+- `PRAGMA synchronous=NORMAL;`
+- `PRAGMA busy_timeout=5000;`
+
+Parameterized SQL queries only (never string interpolation). Composite timestamp + entity indexes on time-series tables.
+
+**Tables (7):**
+1. `poll_runs(id, ts, source, status, duration_ms, error_msg)`
+2. `router_snapshots(id, ts, cpu_pct, mem_pct, internet_online, wan_ip, wan_gateway, wan_dns1, wan_dns2, wan_type, sys_mode, total_clients, total_down_kbps, total_up_kbps)`
+3. `node_snapshots(id, ts, mac, nickname, role, model, hw_ver, fw_ver, ip, status, connection_type, signal_2g, signal_5g, signal_6g, backhaul_speed_mbps, clients_count, raw_json)`
+4. `client_snapshots(id, ts, mac, name, ip, connection_type, node_mac, node_name, online, down_kbps, up_kbps, signal_dbm, client_type)`
+5. `clients_registry(mac PRIMARY KEY, first_seen_ts, last_seen_ts, last_name, custom_alias, last_ip, client_type)`
+6. `wan_probes(id, ts, target_name, target_host, rtt_avg_ms, rtt_min_ms, rtt_max_ms, jitter_ms, packet_loss_pct, ok)`
+7. `speedtests(id, ts, backend, server_name, download_mbps, upload_mbps, ping_ms, jitter_ms, packet_loss_pct, status, error_msg)`
+
+**Downsampling & Retention:**
+- `1h` / `6h` ranges return raw rows; `24h` / `7d` / `30d` aggregate in SQL into ~240–360 time buckets.
+- Hourly pruning enforces `RETENTION_CLIENTS_DAYS` (30d), `RETENTION_METRICS_DAYS` (90d), and `RETENTION_SPEEDTESTS_DAYS` (365d).
+
+## Deco LuCI Crypto & Client Contract
+
+Implemented under `src/deco_dash/deco/`:
+
+- **`crypto.py`:** Pure-Python `cryptography.hazmat` matching verified `tpEncrypt.js` / `encrypt.js` behavior:
+  - `generate_aes_key_iv()` -> random 16-digit ASCII key and IV.
+  - `rsa_encrypt_pkcs1v15_hex(plaintext, n_hex, e_hex, chunk_size)` -> 1024-bit RSA for login password; 512-bit RSA PKCS#1 v1.5 in 53-byte chunks for signatures.
+  - `aes_cbc_encrypt_b64()` / `aes_cbc_decrypt_b64()` -> AES-128-CBC with PKCS7 padding.
+  - Auth hash: `MD5("admin" + password)`.
+  - Signature format:
+    - Login: `k=<key>&i=<iv>&h=<hash>&s=<seq + len(data)>`
+    - Subsequent requests: `h=<hash>&s=<seq + len(data)>`
+- **`models.py`:** Typed Pydantic/dataclass models (`RouterMetrics`, `MeshNode`, `ConnectedClient`, `DecoPollResult`) with Base64-safe decoding for `nickname` / `name`, CPU/RAM normalization (`0..1` float or `0..100` pct), flexible 2.4/5/6 GHz signal dict parsing, and backhaul extraction.
+- **`client.py`:** Async context manager `DecoClient`:
+  - `login()`: `POST /cgi-bin/luci/;stok=/login?form=keys` -> `form=auth` -> `form=login` (captures `stok` and `sysauth` cookie).
+  - `logout()`: always invoked inside `finally` via `/admin/system?form=logout`.
+  - Serialized read methods:
+    - `get_device_list()` -> `/admin/device?form=device_list`
+    - `get_client_list(device_mac="default")` -> `/admin/client?form=client_list`
+    - `get_performance()` -> `/admin/network?form=performance`
+    - `get_wan_ipv4()` -> `/admin/network?form=wan_ipv4`
+    - `get_internet_status()` -> `/admin/network?form=internet`
+    - `get_sysmode()` -> `/admin/system?form=sysmode`
+  - Exceptions: `DecoSessionBusyError`, `DecoAuthError`, `DecoEndpointError`.
+- **`demo.py`:** Realistic simulator (Office main, Bedroom, Kitchen nodes, ~22 wired/Wi-Fi 6E clients, diurnal traffic, occasional spikes) for `--demo` mode and tests.
+
+## Collectors & Scheduler Contract
+
+Implemented under `src/deco_dash/collectors/`:
+
+- **`wan_probe.py`:** Async macOS `ping -c 5 -i 0.2 -W 1000 <host>` runner and pure parser extracting `min`, `avg`, `max`, `stddev` (jitter), and packet loss `%`. Handles healthy, high-jitter, and 100%-loss outputs.
+- **`speedtest.py`:** Mutex-guarded runner preventing concurrent tests:
+  1. Ookla CLI backend (auto-detected via `shutil.which("speedtest")`): `speedtest --accept-license --accept-gdpr --format=json`.
+  2. Built-in Cloudflare HTTP fallback: parallel multi-stream `httpx` download (`speed.cloudflare.com/__down?bytes=25000000`) and upload (`__up`) with latency measurement.
+- **`scheduler.py`:** Asyncio supervisor wired into FastAPI `lifespan`:
+  - Deco poll loop (`DECO_POLL_INTERVAL_SEC`, default 60s; `device_list` & `wan_ipv4` every `DECO_NODE_POLL_EVERY_N`, default 2).
+  - WAN probe loop (`WAN_PROBE_INTERVAL_SEC`, default 30s).
+  - Speedtest loop (`SPEEDTEST_INTERVAL_HOURS`, default 6h; disabled when `0`).
+  - Hourly retention pruning loop.
+  - Rate-limited manual hooks: `trigger_deco_poll()` (min 15s cooldown) and `trigger_speedtest()`.
+
+## REST API & Offline Web UI Contract
+
+Implemented under `src/deco_dash/web/`:
+
+| Method & Path | Purpose |
+|---|---|
+| `GET /api/overview` | Latest router snapshot, WAN status, 3 mesh nodes, client counts by band/node, latest speedtest, latest WAN RTT, collector health |
+| `GET /api/timeseries/router?range=24h` | Downsampled CPU %, memory %, aggregate down/up Mbps, total client count |
+| `GET /api/timeseries/nodes?range=24h` | Per-node 2.4/5/6 GHz signal, backhaul speed, client count, online status |
+| `GET /api/timeseries/wan?range=24h` | Per-target RTT avg/max, jitter, packet loss % |
+| `GET /api/speedtests?range=30d` | Speedtest history list and chart series |
+| `GET /api/clients?online_only=false` | Client registry joined with latest snapshot, `custom_alias`, node, band |
+| `GET /api/clients/{mac}/history?range=24h` | Single client throughput & presence timeline |
+| `PATCH /api/clients/{mac}` | Set or clear friendly `custom_alias` |
+| `GET /api/health` | Collector status, recent `poll_runs`, DB size & row counts, **redacted** active config |
+| `POST /api/actions/poll` | Immediate Deco poll (rate-limited to 1 per 15s) |
+| `POST /api/actions/speedtest` | On-demand speedtest (returns HTTP `202` / running status) |
+
+Static SPA under `src/deco_dash/web/static/` (`index.html`, `styles.css`, `app.js`, `vendor/echarts.min.js`) has **zero** external network calls and escapes all untrusted text.
+
+## CLI & macOS LaunchAgent Contract
+
+Console entry point `deco-dash = "deco_dash.cli:main"` (`typer` + `rich`):
+- `deco-dash serve [--demo] [--host 0.0.0.0] [--port 8080]`
+- `deco-dash discover [--raw]` — single clean `login -> read all endpoints -> finally: logout()` printing sanitized field schemas (never logs secrets).
+- `deco-dash speedtest` — runs one speedtest and persists it to SQLite.
+- `deco-dash db-stats` — prints DB file size, row counts, and oldest/newest timestamps per table.
+
+Deployment kit under `deploy/`:
+- `com.tplink.deco-dashboard.plist.template` (`RunAtLoad=true`, `KeepAlive=true`, logs under `~/Library/Logs/deco-dashboard/`)
+- `install-macos.sh` (detects `uv`, runs `uv sync`, verifies `.env` and enforces `chmod 600 .env`, installs LaunchAgent via `launchctl bootstrap gui/$(id -u)`, checks `/api/health`)
+- `uninstall-macos.sh` (cleanly unloads and removes LaunchAgent)

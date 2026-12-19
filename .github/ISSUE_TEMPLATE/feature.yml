@@ -1,0 +1,41 @@
+name: Feature or vertical slice
+description: A small, checkable vertical slice of functionality (<= 300 lines, <= 8 files)
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and intent
+      description: What is missing or wrong today, and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: One checkable statement per line, verifiable by a test or command.
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Expected files
+      description: Exact repo-relative files expected to change (keep <= 8 files).
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk
+      description: "high = touches Deco crypto/session/auth, config, SQLite schema, launchd deploy scripts, or CI."
+      options:
+        - low
+        - high
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope and dependencies
+      description: What must not change. Use `Depends on #N` for prerequisites.
