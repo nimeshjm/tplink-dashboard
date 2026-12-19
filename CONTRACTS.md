@@ -11,6 +11,7 @@ Shared interfaces and invariants across config, storage, Deco client, collectors
 - `## Collectors & Scheduler Contract`
 - `## REST API & Offline Web UI Contract`
 - `## CLI & macOS LaunchAgent Contract`
+- `## Phase 2: Multi-Device Monitoring Contract`
 
 ## Principles & Safety Invariants
 
@@ -137,3 +138,57 @@ Deployment kit under `deploy/`:
 - `com.tplink.deco-dashboard.plist.template` (`RunAtLoad=true`, `KeepAlive=true`, logs under `~/Library/Logs/deco-dashboard/`)
 - `install-macos.sh` (detects `uv`, runs `uv sync`, verifies `.env` and enforces `chmod 600 .env`, installs LaunchAgent via `launchctl bootstrap gui/$(id -u)`, checks `/api/health`)
 - `uninstall-macos.sh` (cleanly unloads and removes LaunchAgent)
+
+## Phase 2: Multi-Device Monitoring Contract
+
+Planned extension (see `docs/device-monitoring-plan.md`) keeping all Phase 1 Deco contracts unchanged. All device collectors are strictly read-only, use explicit `httpx` `timeout=`, back off gracefully on errors/auth challenges, and never log secrets or real device identifiers.
+
+### Config Keys (`src/deco_dash/config.py`, `.env.example`)
+
+| Env Key | Default | Notes / Validation |
+|---|---|---|
+| `DEVICE_POLL_INTERVAL_SEC` | `60` | Must validate `>= 30` |
+| `RETENTION_DEVICE_METRICS_DAYS` | `90` | Pruning window for `device_metrics` |
+| `RETENTION_DEVICE_EVENTS_DAYS` | `90` | Pruning window for `device_events` |
+| `DEVICE_INGEST_TOKEN` | `""` | Secret; Bearer token for `POST /api/ingest/device`, redacted in `/api/health` |
+| `SONOS_HOSTS` | `""` | Comma-separated LAN hostnames/IPs for local Sonos `:1400` polling |
+| `SAMSUNG_TV_HOST` | `""` | LAN hostname/IP for local Tizen `:8001` / UPnP `:9197` polling |
+| `SMARTTHINGS_PAT` | `""` | Secret; optional SmartThings Personal Access Token, redacted in `/api/health` |
+| `SMARTTHINGS_TV_DEVICE_ID` | `""` | Optional SmartThings device ID for active HDMI input / app |
+| `LIEBHERR_API_KEY` | `""` | Secret; optional Liebherr SmartDevice HomeAPI key, redacted in `/api/health` |
+| `EUFY_RTSP_HOSTS` | `""` | Comma-separated LAN hostnames/IPs for offline RTSP `:554` probes |
+| `EUFY_EMAIL` | `""` | Optional dedicated secondary Eufy account email |
+| `EUFY_PASSWORD` | `""` | Secret; optional Eufy account password, redacted in `/api/health` |
+| `EUFY_COUNTRY` | `GB` | Eufy API region code |
+
+### SQLite Tables (3 additions in `src/deco_dash/db.py`)
+
+Same WAL pragmas and parameterized-SQL rules as Phase 1:
+
+1. `devices_registry(device_id PRIMARY KEY, category, vendor, model, name, custom_alias, host, mac, source, enabled, first_seen_ts, last_seen_ts, meta_json)` — upserts preserve `custom_alias` and linked `mac`.
+2. `device_metrics(id, ts, device_id, metric_key, value_num, value_text, unit)` — composite index `(device_id, metric_key, ts)`.
+3. `device_events(id, ts, device_id, event_type, severity, message, raw_json)` — composite index `(device_id, ts)`.
+
+`1h`/`6h` ranges return raw rows; `24h`/`7d`/`30d` aggregate numeric metrics in SQL into ~240–360 time buckets. Hourly pruning enforces `RETENTION_DEVICE_METRICS_DAYS` and `RETENTION_DEVICE_EVENTS_DAYS`.
+
+### Device Collector Protocol (`src/deco_dash/collectors/devices/`)
+
+- **`base.py`:** Typed models `DeviceInfo`, `DeviceMetricPoint`, `DeviceEvent`, `DevicePollResult`, and `DeviceCollector` protocol (`name`, `enabled`, `async collect() -> DevicePollResult`).
+- **`sonos.py`:** Local HTTP/UPnP SOAP collector (`:1400/xml/device_description.xml`, `/status/zp`, `AVTransport`, `RenderingControl`).
+- **`samsung_tv.py`:** Local `:8001/api/v2/` + optional UPnP `:9197` + optional SmartThings Cloud REST fallback.
+- **`liebherr.py`:** Optional Liebherr SmartDevice HomeAPI REST client with graceful auth/rate-limit backoff.
+- **`eufy.py`:** Local async TCP/RTSP `:554` `OPTIONS` probe + optional pure-Python read-only Eufy Security client with strict 403/2FA/CAPTCHA backoff.
+
+### REST API Additions (`src/deco_dash/web/app.py`)
+
+| Method & Path | Purpose |
+|---|---|
+| `POST /api/ingest/device` | Authenticated push ingest (`Authorization: Bearer <DEVICE_INGEST_TOKEN>` via `hmac.compare_digest`; HTTP `503` if unset, `401` if invalid; bounded payload size & per-device rate limit) |
+| `GET /api/devices?category=&online_only=` | Registry joined with latest metric values and linked Deco client telemetry (via `mac`) |
+| `GET /api/devices/{device_id}/metrics?metric_key=&range=24h` | Raw (`1h`/`6h`) or downsampled (`24h`/`7d`/`30d`) time-series metrics |
+| `GET /api/devices/{device_id}/events?limit=50` | Recent discrete device events |
+| `PATCH /api/devices/{device_id}` | Set/clear `custom_alias` and optional linked Deco client `mac` |
+
+### Laptop Push Agent (`src/deco_dash/agent.py`)
+
+Console subcommand `deco-dash agent --server <url> --interval <sec> [--once]` using `psutil` + `httpx` (explicit `timeout=`) to push CPU %, RAM %, root disk %, battery %/charging/plugged-in, uptime, and load average to `POST /api/ingest/device` with Bearer `DEVICE_INGEST_TOKEN` (works over LAN or Tailscale).

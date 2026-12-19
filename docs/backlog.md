@@ -55,3 +55,31 @@ Decomposition of [PLAN.md](../PLAN.md) into **12 small vertical-slice issues** (
 12. **Complete CLI (`serve`, `speedtest`), macOS `launchd` deployment kit, and `README`**
     - Files: `src/deco_dash/cli.py`, `deploy/com.tplink.deco-dashboard.plist.template`, `deploy/install-macos.sh`, `deploy/uninstall-macos.sh`, `README.md`, `tests/test_deploy_scripts.py`.
     - Acceptance: `serve [--demo] [--host] [--port]`, `speedtest` persisted to SQLite, `shellcheck -x deploy/*.sh` clean, LaunchAgent installer enforces `chmod 600 .env`, `README.md` documents Mac M4 Pro setup and optional Ookla CLI.
+
+## Phase 2: Multi-Device Monitoring Backlog
+
+Decomposition of [device-monitoring-plan.md](device-monitoring-plan.md) into **9 small vertical-slice issues** (`<= 300` changed lines, `<= 8` files each) layered on top of Phase 1 (`#3`–`#14`).
+
+| Order | GitHub Issue | Slice Title | Risk | Depends on |
+|---|---|---|---|---|
+| 1 | [#15](https://github.com/nimeshjm/tplink-dashboard/issues/15) | Extend guardrails, `config.py`, and `.env.example` for Phase 2 device monitoring | `risk:high` | #3 |
+| 2 | [#16](https://github.com/nimeshjm/tplink-dashboard/issues/16) | Add generic `devices_registry`, `device_metrics`, and `device_events` SQLite tables and queries | `risk:high` | #9, #15 |
+| 3 | [#17](https://github.com/nimeshjm/tplink-dashboard/issues/17) | Implement local Sonos Play:1 UPnP/HTTP metrics collector | `risk:low` | #16 |
+| 4 | [#18](https://github.com/nimeshjm/tplink-dashboard/issues/18) | Implement Samsung QN700B TV collector (local Tizen/UPnP + optional SmartThings Cloud) | `risk:low` | #16 |
+| 5 | [#19](https://github.com/nimeshjm/tplink-dashboard/issues/19) | Implement Liebherr SmartDevice HomeAPI fridge metrics collector | `risk:low` | #16 |
+| 6 | [#20](https://github.com/nimeshjm/tplink-dashboard/issues/20) | Implement Eufy Security collector (local RTSP probe + pure-Python API with backoff) | `risk:high` | #16 |
+| 7 | [#21](https://github.com/nimeshjm/tplink-dashboard/issues/21) | Add `/api/ingest/device`, `/api/devices/*` REST APIs, and scheduler wiring | `risk:high` | #12, #16, #17, #18, #19, #20 |
+| 8 | [#22](https://github.com/nimeshjm/tplink-dashboard/issues/22) | Build Windows/macOS laptop push agent and Samsung Android webhook guide | `risk:low` | #21 |
+| 9 | [#23](https://github.com/nimeshjm/tplink-dashboard/issues/23) | Add Devices overview, ECharts metric timelines, and event feed to offline SPA | `risk:low` | #13, #21 |
+
+### Phase 2 slice details
+
+1. **Extend guardrails, `config.py`, and `.env.example` ([#15](https://github.com/nimeshjm/tplink-dashboard/issues/15))** — Protect `LIEBHERR_API_KEY`, `SMARTTHINGS_PAT`, `EUFY_PASSWORD`, and `DEVICE_INGEST_TOKEN` in `check_guardrails.py`, `test_guardrails.py`, and `guard-owner-actions.sh`; add all 13 typed `Settings` fields (`DEVICE_POLL_INTERVAL_SEC >= 30`, host-list parsers) and `.env.example` entries.
+2. **Device protocol & SQLite schema ([#16](https://github.com/nimeshjm/tplink-dashboard/issues/16))** — Define `DeviceCollector` protocol/models under `src/deco_dash/collectors/devices/base.py` and add `devices_registry`, `device_metrics`, `device_events` tables, downsampling, retention pruning, and `db_stats()`.
+3. **Sonos Play:1 collector ([#17](https://github.com/nimeshjm/tplink-dashboard/issues/17))** — Local zero-auth HTTP/UPnP SOAP (`:1400`) read-only collector with `respx` tests.
+4. **Samsung QN700B TV collector ([#18](https://github.com/nimeshjm/tplink-dashboard/issues/18))** — Local Tizen `:8001` / UPnP `:9197` collector with optional SmartThings Cloud enrichment and offline fallback.
+5. **Liebherr SmartDevice HomeAPI collector ([#19](https://github.com/nimeshjm/tplink-dashboard/issues/19))** — Read-only cloud HomeAPI client for per-zone temperatures, setpoints, modes, and door/temp alarms with graceful backoff.
+6. **Eufy Security collector ([#20](https://github.com/nimeshjm/tplink-dashboard/issues/20))** — Offline TCP/RTSP `:554` probe plus optional pure-Python read-only API collector with strict 403/2FA/CAPTCHA backoff.
+7. **Device APIs & scheduler wiring ([#21](https://github.com/nimeshjm/tplink-dashboard/issues/21))** — Per-collector serialized scheduling, Bearer-authenticated `POST /api/ingest/device` (`503`/`401`/rate limits), `/api/devices/*` routes, redacted `/api/health`, and Phase 2 `--demo` devices.
+8. **Laptop push agent & Android webhook guide ([#22](https://github.com/nimeshjm/tplink-dashboard/issues/22))** — `deco-dash agent` (`psutil` + `httpx`) for Windows/macOS laptops plus `docs/device-agents.md` covering LaunchAgent, Task Scheduler, Tailscale, and Tasker/MacroDroid webhooks.
+9. **Devices UI in offline SPA ([#23](https://github.com/nimeshjm/tplink-dashboard/issues/23))** — Category filters, device cards with linked Deco telemetry, detail drawer with vendored ECharts metric timeline, events feed, inline alias editor, and XSS tests.
