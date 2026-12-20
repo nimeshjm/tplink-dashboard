@@ -62,6 +62,18 @@ Parameterized SQL queries only (never string interpolation). Composite timestamp
 6. `wan_probes(id, ts, target_name, target_host, rtt_avg_ms, rtt_min_ms, rtt_max_ms, jitter_ms, packet_loss_pct, ok)`
 7. `speedtests(id, ts, backend, server_name, download_mbps, upload_mbps, ping_ms, jitter_ms, packet_loss_pct, status, error_msg)`
 
+**Timestamps, MACs & `MetricsDB` Write API:**
+- `ts`, `first_seen_ts`, and `last_seen_ts` store `INTEGER` Unix epoch seconds (default `int(time.time())` when `ts=None`).
+- `mac` values written to `node_snapshots`, `client_snapshots`, and `clients_registry` are normalized via `.strip().upper()`; empty, whitespace-only, or `None` `mac` raises `ValueError`.
+- `MetricsDB(db_path: Path | str)` supports `connect()`, `close()`, and `async with MetricsDB(...) as db:` (creates parent dirs, sets WAL/NORMAL/`busy_timeout=5000` on every open, initializes schema, serializes writes with `asyncio.Lock`).
+- Parameterized write helpers (optional `ts: int | None = None`; returns row `id` for single-row inserts, row count for batch inserts):
+  - `insert_poll_run(*, source, status, duration_ms, error_msg=None, ts=None) -> int`
+  - `insert_router_snapshot(*, internet_online, cpu_pct=None, mem_pct=None, wan_ip=None, wan_gateway=None, wan_dns1=None, wan_dns2=None, wan_type=None, sys_mode=None, total_clients=0, total_down_kbps=0.0, total_up_kbps=0.0, ts=None) -> int`
+  - `insert_node_snapshots(nodes: Sequence[Mapping[str, Any]], *, ts=None) -> int`
+  - `insert_client_snapshots(clients: Sequence[Mapping[str, Any]], *, ts=None) -> int` (atomically writes `client_snapshots` and upserts `clients_registry`, preserving `custom_alias`, earliest `first_seen_ts`, latest `last_seen_ts`, and only updating `last_name`/`last_ip`/`client_type` from non-empty/non-whitespace values when `excluded.last_seen_ts >= r.last_seen_ts` or the stored column is empty/`NULL`)
+  - `insert_wan_probe(*, target_name, target_host, packet_loss_pct, ok, rtt_avg_ms=None, rtt_min_ms=None, rtt_max_ms=None, jitter_ms=None, ts=None) -> int`
+  - `insert_speedtest(*, backend, status, server_name=None, download_mbps=None, upload_mbps=None, ping_ms=None, jitter_ms=None, packet_loss_pct=None, error_msg=None, ts=None) -> int`
+
 **Downsampling & Retention:**
 - `1h` / `6h` ranges return raw rows; `24h` / `7d` / `30d` aggregate in SQL into ~240–360 time buckets.
 - Hourly pruning enforces `RETENTION_CLIENTS_DAYS` (30d), `RETENTION_METRICS_DAYS` (90d), and `RETENTION_SPEEDTESTS_DAYS` (365d).
