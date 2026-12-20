@@ -83,13 +83,12 @@ Parameterized SQL queries only (never string interpolation). Composite timestamp
 Implemented under `src/deco_dash/deco/`:
 
 - **`crypto.py`:** Pure-Python `cryptography.hazmat` matching verified `tpEncrypt.js` / `encrypt.js` behavior:
-  - `generate_aes_key_iv()` -> random 16-digit ASCII key and IV.
-  - `rsa_encrypt_pkcs1v15_hex(plaintext, n_hex, e_hex, chunk_size)` -> 1024-bit RSA for login password; 512-bit RSA PKCS#1 v1.5 in 53-byte chunks for signatures.
-  - `aes_cbc_encrypt_b64()` / `aes_cbc_decrypt_b64()` -> AES-128-CBC with PKCS7 padding.
-  - Auth hash: `MD5("admin" + password)`.
-  - Signature format:
-    - Login: `k=<key>&i=<iv>&h=<hash>&s=<seq + len(data)>`
-    - Subsequent requests: `h=<hash>&s=<seq + len(data)>`
+  - `generate_aes_key_iv() -> tuple[str, str]` -> random 16-digit ASCII `(key, iv)` using `secrets`.
+  - `format_aes_key_string(key: str, iv: str) -> str` -> validates 16-byte ASCII `key`/`iv` and returns `k=<key>&i=<iv>`.
+  - `rsa_encrypt_pkcs1v15_hex(plaintext: str | bytes, n_hex: str, e_hex: str, chunk_size: int | None = None) -> str` -> PKCS#1 v1.5 RSA encryption returning concatenated lowercase hex blocks (`key_bytes * 2` hex chars per chunk); defaults `chunk_size` to `key_bytes - 11` (117B for 1024-bit password key, 53B for 512-bit signature key); validates `1 <= chunk_size <= key_bytes - 11` and raises `ValueError` on invalid modulus/exponent/chunk size.
+  - `aes_cbc_encrypt_b64(plaintext: str | bytes, key: str | bytes, iv: str | bytes) -> str` / `aes_cbc_decrypt_b64(ciphertext_b64: str, key: str | bytes, iv: str | bytes) -> str` -> AES-128-CBC with PKCS7 padding (16-byte ASCII/raw `key` and `iv`; strict Base64/block-length/padding validation raising `ValueError`).
+  - `compute_auth_hash(password: str, username: str = "admin") -> str` -> lowercase 32-char `MD5(username + password)` hex digest (firmware protocol requirement).
+  - `build_signature(hash_hex: str, seq: int, data_len: int, aes_key_string: str | None = None) -> str` -> `k=<key>&i=<iv>&h=<hash>&s=<seq + data_len>` when `aes_key_string` is provided (login), or `h=<hash>&s=<seq + data_len>` when `None` (subsequent requests), where `data_len` is `len(data)` of the Base64-encoded ciphertext payload.
 - **`models.py`:** Typed Pydantic/dataclass models (`RouterMetrics`, `MeshNode`, `ConnectedClient`, `DecoPollResult`) with Base64-safe decoding for `nickname` / `name`, CPU/RAM normalization (`0..1` float or `0..100` pct), flexible 2.4/5/6 GHz signal dict parsing, and backhaul extraction.
 - **`client.py`:** Async context manager `DecoClient`:
   - `login()`: `POST /cgi-bin/luci/;stok=/login?form=keys` -> `form=auth` -> `form=login` (captures `stok` and `sysauth` cookie).
