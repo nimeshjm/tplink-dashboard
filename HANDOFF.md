@@ -1,20 +1,20 @@
 # Handoff: `tplink-dashboard`
 
-Updated 2026-12-19.
+Updated 2026-12-20.
 
 ## Current state
 
 - **Repository:** `nimeshjm/tplink-dashboard` (public, SHA-256 object format, branch `main`).
 - **Python runtime:** `3.15` (pinned in `.python-version`, `cpython-3.15.3` installed locally).
 - **Phase:** Day-0 workflow bootstrap complete — `README.md`, `AGENTS.md`, `GEMINI.md`, `CONTRACTS.md`, `.agents/` (context docs, skills, safety hooks), `scripts/` (deterministic guardrail engine + tests), `.githooks/` (`pre-commit`, `commit-msg`, enabled via `core.hooksPath`), `docs/` (`product-spec.md`, `backlog.md`, `device-monitoring-plan.md`), `.github/` (CI with `actions/checkout@v7` for SHA-256 support, `pr-guardrails`, Dependabot, templates) are in place.
-- **Application code:** Issue [#3](https://github.com/nimeshjm/tplink-dashboard/issues/3) scaffold complete (`pyproject.toml`, `uv.lock`, `.gitignore`, `.env.example`, `src/deco_dash/config.py`, `tests/test_config.py`, SHA-pinned `.github/workflows/ci.yml`); remaining slices are `#4`–`#14` (Phase 1), `#15`–`#23` (Phase 2, [docs/device-monitoring-plan.md](docs/device-monitoring-plan.md)), and `#24`–`#28` (Phase 3, [docs/otel-honeycomb-plan.md](docs/otel-honeycomb-plan.md)).
+- **Application code:** Issue [#3](https://github.com/nimeshjm/tplink-dashboard/issues/3) scaffold complete (`pyproject.toml`, `uv.lock`, `.gitignore`, `.env.example`, `src/deco_dash/config.py`, `tests/test_config.py`, SHA-pinned `.github/workflows/ci.yml`). Issue [#4](https://github.com/nimeshjm/tplink-dashboard/issues/4) (`src/deco_dash/db.py`, `tests/test_db.py`, `CONTRACTS.md`) is implemented and reviewed on branch `feat/4-sqlite-wal-schema-writes` (uncommitted; PR requires `size:override` label). Remaining slices are `#5`–`#14` (Phase 1), `#15`–`#23` (Phase 2, [docs/device-monitoring-plan.md](docs/device-monitoring-plan.md)), `#24`–`#28` (Phase 3, [docs/otel-honeycomb-plan.md](docs/otel-honeycomb-plan.md)), and [#30](https://github.com/nimeshjm/tplink-dashboard/issues/30) (MAC rotation).
 - **Open Dependabot PRs:**
   - [#1](https://github.com/nimeshjm/tplink-dashboard/pull/1) (`actions/checkout` 4 -> 7): superseded by direct `v7` fix in `.github/workflows/ci.yml` so `main` CI stays green on SHA-256.
   - [#2](https://github.com/nimeshjm/tplink-dashboard/pull/2) (`astral-sh/setup-uv` 6 -> 7): closed/superseded by SHA-pinned `v7.6.0` in `.github/workflows/ci.yml`.
 
 ## Do next
 
-Parallel after `#3`: **[#4](https://github.com/nimeshjm/tplink-dashboard/issues/4)** (`db.py`), **[#5](https://github.com/nimeshjm/tplink-dashboard/issues/5)** (`crypto.py`), **[#6](https://github.com/nimeshjm/tplink-dashboard/issues/6)** (`models.py`), **[#7](https://github.com/nimeshjm/tplink-dashboard/issues/7)** (`wan_probe.py`), **[#8](https://github.com/nimeshjm/tplink-dashboard/issues/8)** (`speedtest.py`). Follow `plan-work` -> `build-orchestrate` -> `verify-all`.
+Commit/PR [#4](https://github.com/nimeshjm/tplink-dashboard/issues/4) (`feat/4-sqlite-wal-schema-writes`, label `size:override`), then proceed with **[#9](https://github.com/nimeshjm/tplink-dashboard/issues/9)** (SQLite read queries/downsampling/retention) or parallel **[#5](https://github.com/nimeshjm/tplink-dashboard/issues/5)** (`crypto.py`), **[#6](https://github.com/nimeshjm/tplink-dashboard/issues/6)** (`models.py`), **[#7](https://github.com/nimeshjm/tplink-dashboard/issues/7)** (`wan_probe.py`), **[#8](https://github.com/nimeshjm/tplink-dashboard/issues/8)** (`speedtest.py`). Follow `plan-work` -> `build-orchestrate` -> `verify-all`.
 
 Full dependency order (see [docs/backlog.md](docs/backlog.md)):
 1. [#3](https://github.com/nimeshjm/tplink-dashboard/issues/3) Scaffold & `config.py` (`risk:low`)
@@ -44,17 +44,17 @@ Full dependency order (see [docs/backlog.md](docs/backlog.md)):
 | Check | Status | Notes |
 |---|---|---|
 | `python3 scripts/check_guardrails.py --mode repo` | pass | `OK: deterministic guardrails passed (repo)` |
-| `python3 -m unittest scripts/test_guardrails.py -v` | pass | 22/22 guardrail & hook tests passed |
+| `python3 -m unittest scripts/test_guardrails.py -v` | pass | 23/23 guardrail & hook tests passed |
 | `shellcheck -x .agents/hooks/*.sh .githooks/*` | pass | Zero warnings |
 | `actionlint` | pass | Zero warnings (includes `pr-guardrails` job) |
 | `yq -o=json '.' .github/dependabot.yml` | pass | Valid YAML (`uv` + `github-actions`, weekly) |
 | `jq empty .agents/hooks.json` | pass | Valid JSON |
 | GitHub Actions `CI` on `main` | pass | Run [50528838194](https://github.com/nimeshjm/tplink-dashboard/actions/runs/50528838194) passed (`repo-checks` 8s, `python-checks` 6s) with `actions/checkout@v7` |
-| `uv run ruff check` & `format --check` | pass | Zero lint issues (incl. `S` rules); 3 files formatted |
+| `uv run ruff check` & `format --check` | pass | Zero lint issues (incl. `S` rules); 5 files formatted |
 | `uv run ty check src tests` | pass | All checks passed (Python 3.15) |
-| `uv run pytest -v` | pass | 18/18 passed |
-| `uvx zizmor .github/workflows` | pass | No findings (5 suppressed) |
-| `uvx pip-audit` & `gitleaks dir` | pass | Zero known vulns; zero leaks |
+| `uv run pytest -v` | pass | 26/26 passed |
+| `zizmor --offline --no-progress .` | pass | No findings (5 suppressed) |
+| `gitleaks dir --redact --no-banner .` | pass | Zero leaks (465.99 KB scanned) |
 
 ## Open owner-only live checks
 
