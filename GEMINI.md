@@ -2,10 +2,10 @@
 
 Complements `AGENTS.md` (tool-agnostic repo rules and forbidden actions — read both).
 
-- **Main session / orchestration & planning:** Run on **Neon**, **Carbon**, or **Argon**.
-- **Research:** Offload broad codebase lookups and multi-file reads to the built-in read-only `research` subagent (`TypeName: "research"`, `Model: "flash"` **Hydrogen**; use `Model: "pro"` / `"inherit"` only for complex architectural synthesis).
-- **Subagent implementation:** Delegate scoped implementation packages to `deco-implementer` (`define_subagent`, `EnableWriteTools: true`, `Model: "flash"` **Hydrogen**). Escalate to `Model: "pro"` only for complex crypto, concurrency, or cross-cutting work.
-- **Review (3rd amigo):** Run a dedicated read-only, fresh-context `deco-reviewer` (`define_subagent`, `EnableWriteTools: false`, `invoke_subagent` on `Model: "pro"` / `"inherit"`; `Model: "flash"` for trivial diffs) for **non-deterministic** judgment only (logic, semantic `CONTRACTS.md` drift, missing behavioral tests, UX/WCAG). Deterministic guardrails are machine-enforced, never LLM-checked.
+- **Main session / orchestration & planning:** Run on **Neon**, **Carbon**, or **Orchestrator** (**Neon** / **Carbon** planner).
+- **Research:** Offload broad codebase lookups and multi-file reads to the built-in read-only `research` subagent (`TypeName: "research"`, `Model: "flash"` **Helium**; `Model: "flash_lite"` for trivial high-volume lookups; use `Model: "pro"` / `"inherit"` only for complex architectural synthesis).
+- **Subagent implementation:** Delegate scoped implementation packages to `deco-implementer` (`define_subagent`, `EnableWriteTools: true`, `Model: "flash"` **Helium**). Escalate to `Model: "pro"` only for complex crypto, concurrency, or cross-cutting work.
+- **Review (3rd amigo):** Run a dedicated read-only, fresh-context `deco-reviewer` (`define_subagent`, `EnableWriteTools: false`, `invoke_subagent` on `Model: "pro"` / `"inherit"`; `Model: "flash"` **Helium** for trivial diffs) for **non-deterministic** judgment only (logic, semantic `CONTRACTS.md` drift, missing behavioral tests, UX/WCAG). Deterministic guardrails are machine-enforced, never LLM-checked.
 
 ## Reading & Orientation Order
 
@@ -33,7 +33,7 @@ All machine-checkable parts of these invariants are enforced by `scripts/check_g
 ## Developer Skills (`.agents/skills/`)
 
 - **`plan-work`** — Read-only planner for backlog slices or GitHub issues: criteria-to-tests table, `CONTRACTS.md`-first diffs, exact files, size check, waits for approval.
-- **`build-orchestrate`** — End-to-end orchestration from **Neon**/**Carbon**/**Argon**: orient -> research -> contract first -> parallel `deco-implementer` -> fresh-context read-only `deco-reviewer` (judgment only) -> `verify-all` -> update `HANDOFF.md`.
+- **`build-orchestrate`** — End-to-end orchestration from **Neon**/**Carbon**/**Orchestrator**: orient -> research -> contract first -> parallel `deco-implementer` -> fresh-context read-only `deco-reviewer` (judgment only) -> `verify-all` -> update `HANDOFF.md`.
 - **`verify-all`** — Complete local verification matrix matching `.github/workflows/ci.yml` (`check_guardrails.py`, `test_guardrails.py`, shell/CI linters, Python checks).
 
 ## Verification Entry Point

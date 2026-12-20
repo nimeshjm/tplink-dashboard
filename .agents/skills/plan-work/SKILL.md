@@ -38,7 +38,7 @@ Default repository is `nimeshjm/tplink-dashboard` (current repo).
    ```sh
    gh pr list --state open --limit 20 --json number,title,headRefName,url
    ```
-5. Offload broad lookups to the read-only `research` subagent (`TypeName: "research"`, `Model: "flash"` **Hydrogen**; `Model: "pro"` for complex synthesis).
+5. Offload broad lookups to the read-only `research` subagent (`TypeName: "research"`, `Model: "flash"` **Helium**; `Model: "pro"` for complex synthesis).
 
 ## 3. Enforce vertical-slice sizing
 
